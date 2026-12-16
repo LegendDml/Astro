@@ -1,4 +1,4 @@
-package com.example.Astro
+package com.example.Astro 
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size // 사각형 크기를 지정하기 위해 추가
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.delay
@@ -29,7 +30,6 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AstroCatGame() {
-    //화면 크기와 캐릭터 상태
     var screenWidth by remember { mutableFloatStateOf(0f) }
     var screenHeight by remember { mutableFloatStateOf(0f) }
 
@@ -39,16 +39,19 @@ fun AstroCatGame() {
 
     val playerRadius = 40f
     val gravity = 0.8f
+    val groundHeight = 200f // 땅 높이
 
-    //코루틴 기반 게임 루프
+    // 코루틴 기반 게임 루프
     LaunchedEffect(Unit) {
         while (true) {
             if (screenHeight > 0f) {
                 velocityY += gravity
                 playerY += velocityY
 
-                // 바닥에 닿으면 멈추기
-                val floorY = screenHeight - playerRadius
+                // 땅 윗면 좌표에서 캐릭터 반지름만큼 뺀 곳이 멈출 위치
+                val groundTopY = screenHeight - groundHeight
+                val floorY = groundTopY - playerRadius
+
                 if (playerY >= floorY) {
                     playerY = floorY
                     velocityY = 0f
@@ -58,26 +61,36 @@ fun AstroCatGame() {
         }
     }
 
-    //화면에 그리기
+    // 화면 그리기
     Canvas(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF1E1E2E))
             .onSizeChanged { size ->
-                //캐릭터 시작 위치 지정
                 if (screenWidth == 0f) {
                     playerX = size.width / 2f
-                    playerY = size.height / 3f
+                    // 처음부터 땅 위에 딱 붙어서 시작
+                    playerY = size.height - groundHeight - playerRadius
                 }
                 screenWidth = size.width.toFloat()
                 screenHeight = size.height.toFloat()
             }
     ) {
-        // 캐릭터
-        drawCircle(
-            color = Color(0xFFFFD54F),
-            radius = playerRadius,
-            center = Offset(playerX, playerY)
+        //땅 그리기
+        val groundTopY = size.height - groundHeight
+        drawRect(
+            color = Color(0xFF607D8B),
+            topLeft = Offset(0f, groundTopY),
+            size = Size(size.width, groundHeight)
         )
+
+        //캐릭터 그리기
+        if (screenWidth > 0f) {
+            drawCircle(
+                color = Color(0xFFFFD54F),
+                radius = playerRadius,
+                center = Offset(playerX, playerY)
+            )
+        }
     }
 }
