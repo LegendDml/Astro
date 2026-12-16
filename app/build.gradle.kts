@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.astro"
+    namespace = "com.example.Astro"
     compileSdk {
         version = release(37)
     }

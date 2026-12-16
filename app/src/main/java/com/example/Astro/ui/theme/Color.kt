@@ -1,4 +1,4 @@
-package com.example.astro.ui.theme
+package com.example.Astro.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

@@ -1,4 +1,4 @@
-package com.example.astro
+package com.example.Astro
 
 import org.junit.Test
 
