@@ -33,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.hypot
 import kotlin.random.Random
 
+//총알 정보
 data class Bullet(
     val x: Float,
     val y: Float,
@@ -69,10 +70,9 @@ fun AstroCatGame() {
     var currentAmmo by remember { mutableIntStateOf(maxAmmo) }
     var bullets by remember { mutableStateOf(emptyList<Bullet>()) }
 
-    // 게임 시작 여부와 드론 상태
+    // 게임 시작 여부와 드론 상태 (타이머 변수 제거)
     var hasStarted by remember { mutableStateOf(false) }
     var drones by remember { mutableStateOf(emptyList<Drone>()) }
-    var spawnTimerMs by remember { mutableIntStateOf(0) }
 
     val playerRadius = 40f
     val bulletRadius = 12f //총알 크기
@@ -88,6 +88,7 @@ fun AstroCatGame() {
 
 
     // 코루틴 기반 게임 루프
+    // [코루틴 1] 게임 물리 및 충돌 루프 (약 60 FPS)
     LaunchedEffect(Unit) {
         while (true) {
             if (screenWidth > 0f && screenHeight > 0f) {
@@ -114,20 +115,7 @@ fun AstroCatGame() {
                     currentAmmo = maxAmmo
                 }
 
-                // 4. 첫 터치 이후부터 아래쪽에서 랜덤 간격으로 드론 생성
-                if (hasStarted) {
-                    spawnTimerMs -= 16
-                    if (spawnTimerMs <= 0) {
-                        val spawnX = Random.nextFloat() * (screenWidth - droneRadius * 2) + droneRadius
-                        val spawnY = screenHeight + droneRadius
-                        drones = drones + Drone(x = spawnX, y = spawnY)
-
-                        // 다음 드론까지 1.5초 ~ 3초 랜덤 대기
-                        spawnTimerMs = Random.nextInt(1500, 3000)
-                    }
-                }
-
-                // 5. 드론이 플레이어를 향해 이동
+                // 4. 드론이 플레이어를 향해 이동
                 drones = drones.map { drone ->
                     val dx = playerX - drone.x
                     val dy = playerY - drone.y
@@ -142,7 +130,7 @@ fun AstroCatGame() {
                     }
                 }
 
-                // 6. 총알 이동 및 화면 밖 총알 제거
+                // 5. 총알 이동 및 화면 밖 총알 제거
                 val movedBullets = bullets
                     .map { b -> b.copy(x = b.x + b.vx, y = b.y + b.vy) }
                     .filter { b ->
@@ -150,7 +138,7 @@ fun AstroCatGame() {
                                 b.y in -bulletRadius..(screenHeight + bulletRadius)
                     }
 
-                // 7. 총알과 드론 충돌 판정
+                // 6. 총알과 드론 충돌 판정
                 val remainingBullets = mutableListOf<Bullet>()
                 val remainingDrones = drones.toMutableList()
                 var hitAnyDrone = false
@@ -161,7 +149,6 @@ fun AstroCatGame() {
                     }
 
                     if (hitIndex != -1) {
-                        // 명중하면 해당 드론과 총알 모두 제외
                         remainingDrones.removeAt(hitIndex)
                         hitAnyDrone = true
                     } else {
@@ -170,7 +157,7 @@ fun AstroCatGame() {
                 }
 
                 if (hitAnyDrone) {
-                    currentAmmo = maxAmmo // 명중 시 탄약 최대치 재장전
+                    currentAmmo = maxAmmo
                 }
                 bullets = remainingBullets
                 drones = remainingDrones
@@ -179,8 +166,21 @@ fun AstroCatGame() {
         }
     }
 
+    // 드론 생성 전용 루프 (첫 터치 후 0.5초 ~ 1초 랜덤 간격)
+    LaunchedEffect(hasStarted) {
+        if (!hasStarted) return@LaunchedEffect
+
+        while (true) {
+            delay(Random.nextLong(500L, 1001L))
+            if (screenWidth > 0f && screenHeight > 0f) {
+                val spawnX = Random.nextFloat() * (screenWidth - droneRadius * 2) + droneRadius
+                val spawnY = screenHeight + droneRadius
+                drones = drones + Drone(x = spawnX, y = spawnY)
+            }
+        }
+    }
+
     // 화면 그리기
-    // Box 사용 -> Canvas(게임 화면) 위에 Text(UI)를 겹침
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(
             modifier = Modifier
@@ -204,10 +204,9 @@ fun AstroCatGame() {
                             val distance = hypot(dx, dy)
 
                             if (distance > 0f) {
-                                // 첫 발사 시 드론 스폰 시작
+                                // 첫 발사 시 드론 생성 코루틴 시작 트리거
                                 if (!hasStarted) {
                                     hasStarted = true
-                                    spawnTimerMs = Random.nextInt(1000, 2500)
                                 }
 
                                 val dirX = dx / distance
@@ -239,7 +238,7 @@ fun AstroCatGame() {
                 size = Size(size.width, groundHeight)
             )
 
-            // 2. 드론 그리기 (보라색 원)
+            // 2. 드론 그리기
             drones.forEach { drone ->
                 drawCircle(
                     color = Color(0xFFBA68C8),
