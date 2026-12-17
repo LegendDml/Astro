@@ -40,11 +40,18 @@ data class Bullet(
     val vx: Float,
     val vy: Float
 )
+// 드론 종류
+enum class DroneType {
+    CHASE,  // 아래에서 올라오며 플레이어를 추적 (보라색)
+    PATROL  // 위쪽에서 좌우 벽을 튕기며 왕복 (하늘색)
+}
 
 // 드론 정보
 data class Drone(
     val x: Float,
-    val y: Float
+    val y: Float,
+    val type: DroneType = DroneType.CHASE,
+    val vx: Float = 0f
 )
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,6 +76,11 @@ fun AstroCatGame() {
     // 카메라의 현재 Y 위치 (위로 올라갈수록 음수로 작아짐)
     var cameraY by remember { mutableFloatStateOf(0f) }
 
+    // 다음 왕복 드론이 생성될 목표 카메라 높이
+    var nextPatrolSpawnCameraY by remember {
+        mutableFloatStateOf(-Random.nextInt(250, 501).toFloat())
+    }
+
     val maxAmmo = 5
     var currentAmmo by remember { mutableIntStateOf(maxAmmo) }
     var bullets by remember { mutableStateOf(emptyList<Bullet>()) }
@@ -81,7 +93,8 @@ fun AstroCatGame() {
     val bulletRadius = 12f //총알 크기
     val droneRadius = 35f //드론 크기
     val bulletSpeed = 35f //총알 속도
-    val droneSpeed = 5f //드론 속도
+    val chaseDroneSpeed = 10f   // 추적 드론 속도
+    val patrolDroneSpeed = 7f  // 좌우 왕복 드론 속도
     val gravity = 0.8f //중력
     val groundHeight = 200f // 땅 높이
     val recoilPower = 24f //반동 세기
@@ -92,17 +105,18 @@ fun AstroCatGame() {
 
 
 
-    // 코루틴 기반 게임 루프
+
+
     // [코루틴 1] 게임 물리 및 충돌 루프 (약 60 FPS)
     LaunchedEffect(Unit) {
         while (true) {
             if (screenWidth > 0f && screenHeight > 0f) {
-                //  캐릭터 이동
+                //캐릭터 이동
                 velocityY += gravity
                 playerX += velocityX
                 playerY += velocityY
 
-                // 좌우 벽 튕김
+                //좌우 벽 튕김
                 if (playerX < playerRadius) {
                     playerX = playerRadius
                     velocityX = -velocityX * wallBounce
@@ -111,7 +125,7 @@ fun AstroCatGame() {
                     velocityX = -velocityX * wallBounce
                 }
 
-                //  땅 충돌 및 임시 재장전
+                //땅 충돌 및 임시 재장전
                 val floorY = screenHeight - groundHeight - playerRadius
                 if (playerY >= floorY) {
                     playerY = floorY
@@ -120,43 +134,77 @@ fun AstroCatGame() {
                     currentAmmo = maxAmmo
                 }
 
-                //  카메라 상승 (최고 높이 기준으로만 갱신, 아래로는 내려가지 않음)
+                //  카메라 상승 + 올라갈 때마다 위쪽에 왕복 드론 생성
                 val targetCameraY = playerY - (screenHeight * cameraTriggerRatio)
                 if (targetCameraY < cameraY) {
                     cameraY = targetCameraY
+
+                    if (cameraY <= nextPatrolSpawnCameraY) {
+                        val spawnX = Random.nextFloat() * (screenWidth - droneRadius * 2) + droneRadius
+                        val spawnY = cameraY - droneRadius // 화면 맨 위 바로 바깥에서 등장
+                        val direction = if (Random.nextBoolean()) 1f else -1f
+
+                        drones = drones + Drone(
+                            x = spawnX,
+                            y = spawnY,
+                            type = DroneType.PATROL,
+                            vx = direction * patrolDroneSpeed
+                        )
+
+                        // 다음 왕복 드론까지 400 ~ 900px 랜덤 높이 간격 설정
+                        nextPatrolSpawnCameraY = cameraY - Random.nextInt(400, 901).toFloat()
+                    }
                 }
 
-                //  드론이 플레이어를 향해 이동
-                drones = drones.map { drone ->
-                    val dx = playerX - drone.x
-                    val dy = playerY - drone.y
-                    val distance = hypot(dx, dy)
-                    if (distance > 0f) {
-                        drone.copy(
-                            x = drone.x + (dx / distance) * droneSpeed,
-                            y = drone.y + (dy / distance) * droneSpeed
-                        )
-                    } else {
-                        drone
+                //드론 이동 (종류에 따라 추적 / 좌우 왕복) + 지나간 왕복 드론 정리
+                drones = drones
+                    .map { drone ->
+                        when (drone.type) {
+                            DroneType.CHASE -> {
+                                val dx = playerX - drone.x
+                                val dy = playerY - drone.y
+                                val distance = hypot(dx, dy)
+                                if (distance > 0f) {
+                                    drone.copy(
+                                        x = drone.x + (dx / distance) * chaseDroneSpeed,
+                                        y = drone.y + (dy / distance) * chaseDroneSpeed
+                                    )
+                                } else {
+                                    drone
+                                }
+                            }
+                            DroneType.PATROL -> {
+                                var nextX = drone.x + drone.vx
+                                var nextVx = drone.vx
+
+                                // 좌우 벽에 닿으면 방향 반전
+                                if (nextX < droneRadius) {
+                                    nextX = droneRadius
+                                    nextVx = -nextVx
+                                } else if (nextX > screenWidth - droneRadius) {
+                                    nextX = screenWidth - droneRadius
+                                    nextVx = -nextVx
+                                }
+
+                                drone.copy(x = nextX, vx = nextVx)
+                            }
+                        }
                     }
-                }
-/*
-                //  총알 이동 및 화면 밖 총알 제거
-                val movedBullets = bullets
-                    .map { b -> b.copy(x = b.x + b.vx, y = b.y + b.vy) }
-                    .filter { b ->
-                        b.x in -bulletRadius..(screenWidth + bulletRadius) &&
-                                b.y in -bulletRadius..(screenHeight + bulletRadius)
+                    .filter { drone ->
+                        // 왕복 드론이 화면 아래로 완전히 지나가면 메모리 정리
+                        drone.type == DroneType.CHASE ||
+                                drone.y <= cameraY + screenHeight + droneRadius * 2
                     }
-*/
-                // 총알 이동 및 현재 카메라 화면 밖 총알 제거 ->오류 수정
+
+                //총알 이동 및 현재 카메라 화면 밖 총알 제거
                 val movedBullets = bullets
                     .map { b -> b.copy(x = b.x + b.vx, y = b.y + b.vy) }
                     .filter { b ->
                         b.x in -bulletRadius..(screenWidth + bulletRadius) &&
                                 b.y in (cameraY - bulletRadius)..(cameraY + screenHeight + bulletRadius)
                     }
-                //  총알과 드론 충돌 판정
+
+                //총알과 드론 충돌 판정 (추적/왕복 드론 모두 동일하게 명중 시 재장전)
                 val remainingBullets = mutableListOf<Bullet>()
                 val remainingDrones = drones.toMutableList()
                 var hitAnyDrone = false
@@ -189,12 +237,9 @@ fun AstroCatGame() {
         if (!hasStarted) return@LaunchedEffect
 
         while (true) {
-            delay(Random.nextLong(500L, 1001L))
+            delay(Random.nextLong(800L, 1301L))
             if (screenWidth > 0f && screenHeight > 0f) {
                 val spawnX = Random.nextFloat() * (screenWidth - droneRadius * 2) + droneRadius
-                //기존
-                //val spawnY = screenHeight + droneRadius
-                //수정
                 val spawnY = cameraY + screenHeight + droneRadius
                 drones = drones + Drone(x = spawnX, y = spawnY)
             }
@@ -220,7 +265,6 @@ fun AstroCatGame() {
                         onPress = { touchOffset ->
                             if (currentAmmo <= 0) return@detectTapGestures
 
-                            // 화면 터치 좌표를 현재 카메라 기준의 월드 좌표로 변환
                             val touchWorldY = touchOffset.y + cameraY
                             val dx = touchOffset.x - playerX
                             val dy = touchWorldY - playerY
@@ -234,11 +278,9 @@ fun AstroCatGame() {
                                 val dirX = dx / distance
                                 val dirY = dy / distance
 
-                                // 캐릭터 반대 방향 반동
                                 velocityX = -dirX * recoilPower
                                 velocityY = -dirY * recoilPower
 
-                                // 터치 방향으로 총알 발사
                                 bullets = bullets + Bullet(
                                     x = playerX,
                                     y = playerY,
@@ -252,55 +294,47 @@ fun AstroCatGame() {
                     )
                 }
         ) {
-            // 1. 땅 그리기
+            //땅 그리기
             val groundTopY = size.height - groundHeight
             drawRect(
                 color = Color(0xFF607D8B),
-                //기존
-                //topLeft = Offset(0f, groundTopY),
-                //수정
                 topLeft = Offset(0f, groundTopY - cameraY),
                 size = Size(size.width, groundHeight)
             )
 
-            // 2. 드론 그리기
+            //드론 그리기 (종류별 색상 구분)
             drones.forEach { drone ->
+                val droneColor = when (drone.type) {
+                    DroneType.CHASE -> Color(0xFFBA68C8)  // 보라색 (추적)
+                    DroneType.PATROL -> Color(0xFF4FC3F7) // 하늘색 (좌우 왕복)
+                }
                 drawCircle(
-                    color = Color(0xFFBA68C8),
+                    color = droneColor,
                     radius = droneRadius,
-                    //기존
-                    //center = Offset(drone.x, drone.y)
-                    //수정
                     center = Offset(drone.x, drone.y - cameraY)
                 )
             }
 
-            // 3. 총알 그리기
+            //총알 그리기
             bullets.forEach { bullet ->
                 drawCircle(
                     color = Color(0xFFFF5252),
                     radius = bulletRadius,
-                    //기존
-                    //center = Offset(bullet.x, bullet.y)
-                    //수정
                     center = Offset(bullet.x, bullet.y - cameraY)
                 )
             }
 
-            // 4. 캐릭터 그리기
+            //캐릭터 그리기
             if (screenWidth > 0f) {
                 drawCircle(
                     color = Color(0xFFFFD54F),
                     radius = playerRadius,
-                    //기존
-                    //center = Offset(playerX, playerY)
-                    //수정
                     center = Offset(playerX, playerY - cameraY)
                 )
             }
         }
 
-        // 임시 탄약 UI
+        // 임시 탄약 UI (왼쪽 상단)
         Text(
             text = "탄약: $currentAmmo / $maxAmmo",
             color = Color.White,
@@ -311,7 +345,8 @@ fun AstroCatGame() {
                 .statusBarsPadding()
                 .padding(16.dp)
         )
-        //추가 높이
+
+        // 임시 높이 UI (오른쪽 상단)
         Text(
             text = "높이: ${(-cameraY / 10).toInt()}m",
             color = Color.White,
