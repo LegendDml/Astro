@@ -140,7 +140,7 @@ fun AstroCatGame() {
                         drone
                     }
                 }
-
+/*
                 //  총알 이동 및 화면 밖 총알 제거
                 val movedBullets = bullets
                     .map { b -> b.copy(x = b.x + b.vx, y = b.y + b.vy) }
@@ -148,7 +148,14 @@ fun AstroCatGame() {
                         b.x in -bulletRadius..(screenWidth + bulletRadius) &&
                                 b.y in -bulletRadius..(screenHeight + bulletRadius)
                     }
-
+*/
+                // 총알 이동 및 현재 카메라 화면 밖 총알 제거 ->오류 수정
+                val movedBullets = bullets
+                    .map { b -> b.copy(x = b.x + b.vx, y = b.y + b.vy) }
+                    .filter { b ->
+                        b.x in -bulletRadius..(screenWidth + bulletRadius) &&
+                                b.y in (cameraY - bulletRadius)..(cameraY + screenHeight + bulletRadius)
+                    }
                 //  총알과 드론 충돌 판정
                 val remainingBullets = mutableListOf<Bullet>()
                 val remainingDrones = drones.toMutableList()
@@ -185,7 +192,10 @@ fun AstroCatGame() {
             delay(Random.nextLong(500L, 1001L))
             if (screenWidth > 0f && screenHeight > 0f) {
                 val spawnX = Random.nextFloat() * (screenWidth - droneRadius * 2) + droneRadius
-                val spawnY = screenHeight + droneRadius
+                //기존
+                //val spawnY = screenHeight + droneRadius
+                //수정
+                val spawnY = cameraY + screenHeight + droneRadius
                 drones = drones + Drone(x = spawnX, y = spawnY)
             }
         }
@@ -246,7 +256,10 @@ fun AstroCatGame() {
             val groundTopY = size.height - groundHeight
             drawRect(
                 color = Color(0xFF607D8B),
-                topLeft = Offset(0f, groundTopY),
+                //기존
+                //topLeft = Offset(0f, groundTopY),
+                //수정
+                topLeft = Offset(0f, groundTopY - cameraY),
                 size = Size(size.width, groundHeight)
             )
 
@@ -255,7 +268,10 @@ fun AstroCatGame() {
                 drawCircle(
                     color = Color(0xFFBA68C8),
                     radius = droneRadius,
-                    center = Offset(drone.x, drone.y)
+                    //기존
+                    //center = Offset(drone.x, drone.y)
+                    //수정
+                    center = Offset(drone.x, drone.y - cameraY)
                 )
             }
 
@@ -264,7 +280,10 @@ fun AstroCatGame() {
                 drawCircle(
                     color = Color(0xFFFF5252),
                     radius = bulletRadius,
-                    center = Offset(bullet.x, bullet.y)
+                    //기존
+                    //center = Offset(bullet.x, bullet.y)
+                    //수정
+                    center = Offset(bullet.x, bullet.y - cameraY)
                 )
             }
 
@@ -273,7 +292,10 @@ fun AstroCatGame() {
                 drawCircle(
                     color = Color(0xFFFFD54F),
                     radius = playerRadius,
-                    center = Offset(playerX, playerY)
+                    //기존
+                    //center = Offset(playerX, playerY)
+                    //수정
+                    center = Offset(playerX, playerY - cameraY)
                 )
             }
         }
@@ -286,6 +308,17 @@ fun AstroCatGame() {
             fontWeight = FontWeight.Bold,
             modifier = Modifier
                 .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(16.dp)
+        )
+        //추가 높이
+        Text(
+            text = "높이: ${(-cameraY / 10).toInt()}m",
+            color = Color.White,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .padding(16.dp)
         )
