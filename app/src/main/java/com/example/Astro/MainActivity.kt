@@ -66,6 +66,9 @@ fun AstroCatGame() {
     var velocityX by remember {mutableFloatStateOf(0f)}
     var velocityY by remember { mutableFloatStateOf(0f) }
 
+    // 카메라의 현재 Y 위치 (위로 올라갈수록 음수로 작아짐)
+    var cameraY by remember { mutableFloatStateOf(0f) }
+
     val maxAmmo = 5
     var currentAmmo by remember { mutableIntStateOf(maxAmmo) }
     var bullets by remember { mutableStateOf(emptyList<Bullet>()) }
@@ -84,6 +87,8 @@ fun AstroCatGame() {
     val recoilPower = 24f //반동 세기
     val wallBounce = 0.8f //벽 반사 탄성
 
+    val cameraTriggerRatio = 0.4f //카메라가 올라가는 기준점 (중앙 보다 살짝 위)
+
 
 
 
@@ -92,12 +97,12 @@ fun AstroCatGame() {
     LaunchedEffect(Unit) {
         while (true) {
             if (screenWidth > 0f && screenHeight > 0f) {
-                // 1. 캐릭터 이동
+                //  캐릭터 이동
                 velocityY += gravity
                 playerX += velocityX
                 playerY += velocityY
 
-                // 2. 좌우 벽 튕김
+                // 좌우 벽 튕김
                 if (playerX < playerRadius) {
                     playerX = playerRadius
                     velocityX = -velocityX * wallBounce
@@ -106,7 +111,7 @@ fun AstroCatGame() {
                     velocityX = -velocityX * wallBounce
                 }
 
-                // 3. 땅 충돌 및 임시 재장전
+                //  땅 충돌 및 임시 재장전
                 val floorY = screenHeight - groundHeight - playerRadius
                 if (playerY >= floorY) {
                     playerY = floorY
@@ -115,7 +120,13 @@ fun AstroCatGame() {
                     currentAmmo = maxAmmo
                 }
 
-                // 4. 드론이 플레이어를 향해 이동
+                //  카메라 상승 (최고 높이 기준으로만 갱신, 아래로는 내려가지 않음)
+                val targetCameraY = playerY - (screenHeight * cameraTriggerRatio)
+                if (targetCameraY < cameraY) {
+                    cameraY = targetCameraY
+                }
+
+                //  드론이 플레이어를 향해 이동
                 drones = drones.map { drone ->
                     val dx = playerX - drone.x
                     val dy = playerY - drone.y
@@ -130,7 +141,7 @@ fun AstroCatGame() {
                     }
                 }
 
-                // 5. 총알 이동 및 화면 밖 총알 제거
+                //  총알 이동 및 화면 밖 총알 제거
                 val movedBullets = bullets
                     .map { b -> b.copy(x = b.x + b.vx, y = b.y + b.vy) }
                     .filter { b ->
@@ -138,7 +149,7 @@ fun AstroCatGame() {
                                 b.y in -bulletRadius..(screenHeight + bulletRadius)
                     }
 
-                // 6. 총알과 드론 충돌 판정
+                //  총알과 드론 충돌 판정
                 val remainingBullets = mutableListOf<Bullet>()
                 val remainingDrones = drones.toMutableList()
                 var hitAnyDrone = false
@@ -199,12 +210,13 @@ fun AstroCatGame() {
                         onPress = { touchOffset ->
                             if (currentAmmo <= 0) return@detectTapGestures
 
+                            // 화면 터치 좌표를 현재 카메라 기준의 월드 좌표로 변환
+                            val touchWorldY = touchOffset.y + cameraY
                             val dx = touchOffset.x - playerX
-                            val dy = touchOffset.y - playerY
+                            val dy = touchWorldY - playerY
                             val distance = hypot(dx, dy)
 
                             if (distance > 0f) {
-                                // 첫 발사 시 드론 생성 코루틴 시작 트리거
                                 if (!hasStarted) {
                                     hasStarted = true
                                 }
