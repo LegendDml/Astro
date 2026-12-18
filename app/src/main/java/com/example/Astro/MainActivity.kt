@@ -437,7 +437,7 @@ fun PauseOverlay(
                         .clickable { onRestart() }
                 ) {
                     Text(
-                        text = "다시하기",
+                        text = "처음부터",
                         color = Color.White,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
