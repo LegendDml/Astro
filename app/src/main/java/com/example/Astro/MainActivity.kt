@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
 import kotlin.random.Random
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
 // 전체 UI에서 공통으로 사용하는 폰트 (res/font/dunggeunmo.ttf)
 val GameFont = FontFamily(Font(R.font.dunggeunmo))
 
@@ -224,6 +226,67 @@ fun TitleOverlay(
                 fontFamily = GameFont,
                 modifier = Modifier.alpha(blinkAlpha)
             )
+        }
+    }
+}
+// 플레이 중 화면에 뜨는 인게임 HUD 컴포저블
+@Composable
+fun InGameHud(
+    currentAmmo: Int,
+    maxAmmo: Int,
+    reachedHeight: Int,
+    bestHeight: Int
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 1. 현재 높이 & 최고 기록 (오른쪽 상단)
+        Column(
+            horizontalAlignment = Alignment.End,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(16.dp)
+        ) {
+            Text(
+                text = "높이: ${reachedHeight}m",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = GameFont
+            )
+            Text(
+                text = "최고: ${bestHeight}m",
+                color = Color(0xFFFFD54F),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = GameFont
+            )
+        }
+
+        // 2. 탄약 스프라이트 5개 세로 배치 (오른쪽 하단)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 16.dp, bottom = 24.dp)
+        ) {
+            for (i in 0 until maxAmmo) {
+                // 쏠 때마다 위쪽 칸부터 빈 탄약으로 바뀜
+                val isFilled = i >= (maxAmmo - currentAmmo)
+                val bulletRes = if (isFilled) {
+                    R.drawable.uibullet
+                } else {
+                    R.drawable.uibulletused
+                }
+
+                Image(
+                    painter = painterResource(id = bulletRes),
+                    contentDescription = if (isFilled) "남은 탄약" else "사용한 탄약",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(36.dp) // 이미지 비율에 맞게 크기 조절
+                )
+            }
         }
     }
 }
@@ -674,41 +737,13 @@ fun AstroCatGame() {
         }
 
         // 인게임 UI: 타이틀 화면이 닫힌 직후부터 표시
-        if (!showTitle) {
-            Text(
-                text = "탄약: $currentAmmo / $maxAmmo",
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = GameFont,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(16.dp)
+        if (!showTitle && !isGameOver) {
+            InGameHud(
+                currentAmmo = currentAmmo,
+                maxAmmo = maxAmmo,
+                reachedHeight = reachedHeight,
+                bestHeight = bestHeight
             )
-
-            Column(
-                horizontalAlignment = Alignment.End,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(16.dp)
-            ) {
-                Text(
-                    text = "높이: ${reachedHeight}m",
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = GameFont
-                )
-                Text(
-                    text = "최고: ${bestHeight}m",
-                    color = Color(0xFFFFD54F),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = GameFont
-                )
-            }
         }
 
         // 타이틀 오버레이: 첫 터치 전까지 게임 화면 위에 표시
