@@ -448,6 +448,108 @@ fun PauseOverlay(
         }
     }
 }
+// 게임 오버 화면 오버레이 컴포저블
+@Composable
+fun GameOverOverlay(
+    reachedHeight: Int,
+    bestHeight: Int,
+    onRestart: () -> Unit
+) {
+    // 카운트 업 연출용 표시 높이 상태
+    var displayedHeight by remember(reachedHeight) { mutableIntStateOf(0) }
+
+    // 게임 오버 화면이 뜨면 0m부터 도달 높이까지 코루틴으로 카운트 업
+    LaunchedEffect(reachedHeight) {
+        displayedHeight = 0
+        if (reachedHeight <= 0) return@LaunchedEffect
+
+        val totalDurationMs = 600L
+        val steps = reachedHeight.coerceIn(1, 40)
+        val stepDelay = (totalDurationMs / steps).coerceAtLeast(16L)
+
+        for (step in 1..steps) {
+            displayedHeight = (reachedHeight * step) / steps
+            delay(stepDelay)
+        }
+        displayedHeight = reachedHeight
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.65f))
+            // 뒤쪽 Canvas(총알 발사) 및 HUD 버튼으로 터치가 넘어가지 않게 차단
+            .pointerInput(Unit) {
+                detectTapGestures { }
+            }
+    ) {
+        // 일시정지 패널(0.78f)보다 조금 더 큰 패널 (R.drawable.panel)
+        NineSliceBox(
+            resId = R.drawable.panel,
+            cornerFraction = 0.25f,
+            cornerSize = 24.dp,
+            modifier = Modifier.fillMaxWidth(0.86f)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp, vertical = 40.dp)
+            ) {
+                // 1. 상단 여백 살짝 + GAMEOVER 문구
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "GAMEOVER",
+                    color = Color(0xFFFF5252),
+                    fontSize = 38.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = GameFont
+                )
+
+                // 2. 여백 + 이번 판 도달 높이 (카운트 업)
+                Spacer(modifier = Modifier.height(32.dp))
+                Text(
+                    text = "${displayedHeight}m",
+                    color = Color.White,
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = GameFont
+                )
+
+                // 3. 그 밑에 작게 최고 기록 표시
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "best: ${bestHeight}m",
+                    color = Color(0xFFFFD54F),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = GameFont
+                )
+
+                // 4. 하단 중앙 처음으로 버튼 (R.drawable.button1)
+                Spacer(modifier = Modifier.height(40.dp))
+                NineSliceBox(
+                    resId = R.drawable.button1,
+                    cornerFraction = 0.25f,
+                    cornerSize = 14.dp,
+                    modifier = Modifier
+                        .fillMaxWidth(0.8f)
+                        .height(60.dp)
+                        .clickable { onRestart() }
+                ) {
+                    Text(
+                        text = "처음으로",
+                        color = Color.White,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = GameFont
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun AstroCatGame() {
@@ -926,51 +1028,11 @@ fun AstroCatGame() {
 
         // 게임 오버 오버레이 UI
         if (isGameOver) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.65f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "GAME OVER",
-                        color = Color(0xFFFF5252),
-                        fontSize = 42.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = GameFont
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "도달 높이: ${reachedHeight}m",
-                        color = Color.White,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = GameFont
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "최고 기록: ${bestHeight}m",
-                        color = Color(0xFFFFD54F),
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = GameFont
-                    )
-                    Spacer(modifier = Modifier.height(32.dp))
-                    Button(onClick = { resetGame() }) {
-                        Text(
-                            text = "다시 시작",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = GameFont,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
+            GameOverOverlay(
+                reachedHeight = reachedHeight,
+                bestHeight = bestHeight,
+                onRestart = { resetGame() }
+            )
         }
     }
 }
