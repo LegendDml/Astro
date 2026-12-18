@@ -4,14 +4,22 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,18 +35,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
 import kotlin.random.Random
+// 전체 UI에서 공통으로 사용하는 폰트 (res/font/dunggeunmo.ttf)
+val GameFont = FontFamily(Font(R.font.dunggeunmo))
 
 //총알 정보
 data class Bullet(
@@ -132,7 +148,85 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+// 별도로 분리한 타이틀 화면 컴포저블
+@Composable
+fun TitleOverlay(
+    bestHeight: Int,
+    groundHeightPx: Float,
+    onDismiss: () -> Unit
+) {
+    // TAP TO SHOT 투명도 깜빡임 애니메이션
+    val infiniteTransition = rememberInfiniteTransition(label = "tapToShotBlink")
+    val blinkAlpha by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 700),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "blinkAlpha"
+    )
 
+    // 땅 영역 높이(px)를 dp로 변환해 플레이어 바로 아래 영역에 문구 배치
+    val groundHeightDp = with(LocalDensity.current) { groundHeightPx.toDp() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                // 첫 터치는 타이틀만 닫고 아래 Canvas(총알 발사)로 이벤트를 넘기지 않음
+                detectTapGestures(
+                    onPress = {
+                        onDismiss()
+                    }
+                )
+            }
+    ) {
+        // 상단: 화면 약 1/3 크기 로고 + 바로 아래 왼쪽 노란색 최고 기록
+        Column(
+            horizontalAlignment = Alignment.Start,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.logo),
+                contentDescription = "AstroCat Logo",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.33f)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "BEST ${bestHeight}m",
+                color = Color(0xFFFFD54F),
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = GameFont
+            )
+        }
+
+        // 하단(플레이어 아래 땅 영역): 깜빡이는 TAP TO SHOT 문구
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(groundHeightDp)
+        ) {
+            Text(
+                text = "TAP TO SHOT",
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = GameFont,
+                modifier = Modifier.alpha(blinkAlpha)
+            )
+        }
+    }
+}
 
 @Composable
 fun AstroCatGame() {
@@ -168,6 +262,7 @@ fun AstroCatGame() {
     var bullets by remember { mutableStateOf(emptyList<Bullet>()) }
 
     // 게임 시작 여부와 드론 상태 (타이머 변수 제거)
+    var showTitle by remember { mutableStateOf(true) } // 타이틀 화면 표시 여부
     var hasStarted by remember { mutableStateOf(false) }
     var isGameOver by remember { mutableStateOf(false) } // 게임 오버 상태 추가
     var drones by remember { mutableStateOf(emptyList<Drone>()) }
@@ -191,6 +286,7 @@ fun AstroCatGame() {
     val wallBounce = 0.8f //벽 반사 탄성
 
     val cameraTriggerRatio = 0.4f //카메라가 올라가는 기준점 (중앙 보다 살짝 위)
+
     // 현재 높이가 최고 기록을 넘으면 상태 갱신 + 기기 저장
     fun updateBestHeight(currentHeight: Int) {
         if (currentHeight > bestHeight) {
@@ -200,6 +296,7 @@ fun AstroCatGame() {
     }
 
     //초기화 함수
+    // 다시 시작 시 타이틀 화면이 켜진 초기 상태로 복귀
     fun resetGame() {
         playerX = screenWidth / 2f
         playerY = screenHeight - groundHeight - playerRadius
@@ -212,6 +309,7 @@ fun AstroCatGame() {
         bullets = emptyList()
         drones = emptyList()
         obstacles = emptyList()
+        showTitle = true
         hasStarted = false
         isGameOver = false
     }
@@ -494,7 +592,8 @@ fun AstroCatGame() {
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = { touchOffset ->
-                            if (isGameOver || currentAmmo <= 0) return@detectTapGestures
+                            // 타이틀이 떠 있거나, 게임 오버거나, 탄약이 없으면 발사하지 않음
+                            if (showTitle || isGameOver || currentAmmo <= 0) return@detectTapGestures
 
                             val touchWorldY = touchOffset.y + cameraY
                             val dx = touchOffset.x - playerX
@@ -574,37 +673,50 @@ fun AstroCatGame() {
             }
         }
 
-        // 임시 탄약 UI (왼쪽 상단)
-        Text(
-            text = "탄약: $currentAmmo / $maxAmmo",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(16.dp)
-        )
-
-        // 임시 현재 높이 & 최고 기록 UI (오른쪽 상단)
-        Column(
-            horizontalAlignment = Alignment.End,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(16.dp)
-        ) {
+        // 인게임 UI: 타이틀 화면이 닫힌 직후부터 표시
+        if (!showTitle) {
             Text(
-                text = "높이: ${reachedHeight}m",
+                text = "탄약: $currentAmmo / $maxAmmo",
                 color = Color.White,
                 fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                fontFamily = GameFont,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(16.dp)
             )
-            Text(
-                text = "최고: ${bestHeight}m",
-                color = Color(0xFFFFD54F),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(16.dp)
+            ) {
+                Text(
+                    text = "높이: ${reachedHeight}m",
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = GameFont
+                )
+                Text(
+                    text = "최고: ${bestHeight}m",
+                    color = Color(0xFFFFD54F),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = GameFont
+                )
+            }
+        }
+
+        // 타이틀 오버레이: 첫 터치 전까지 게임 화면 위에 표시
+        if (showTitle) {
+            TitleOverlay(
+                bestHeight = bestHeight,
+                groundHeightPx = groundHeight,
+                onDismiss = { showTitle = false }
             )
         }
 
@@ -624,21 +736,24 @@ fun AstroCatGame() {
                         text = "GAME OVER",
                         color = Color(0xFFFF5252),
                         fontSize = 42.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = GameFont
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "도달 높이: ${reachedHeight}m",
                         color = Color.White,
                         fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = GameFont
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "최고 기록: ${bestHeight}m",
                         color = Color(0xFFFFD54F),
                         fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = GameFont
                     )
                     Spacer(modifier = Modifier.height(32.dp))
                     Button(onClick = { resetGame() }) {
@@ -646,6 +761,7 @@ fun AstroCatGame() {
                             text = "다시 시작",
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
+                            fontFamily = GameFont,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         )
                     }
