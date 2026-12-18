@@ -55,6 +55,14 @@ import kotlin.math.hypot
 import kotlin.random.Random
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 // 전체 UI에서 공통으로 사용하는 폰트 (res/font/dunggeunmo.ttf)
 val GameFont = FontFamily(Font(R.font.dunggeunmo))
 
@@ -230,21 +238,23 @@ fun TitleOverlay(
     }
 }
 // 플레이 중 화면에 뜨는 인게임 HUD 컴포저블
+
 @Composable
 fun InGameHud(
     currentAmmo: Int,
     maxAmmo: Int,
     reachedHeight: Int,
-    bestHeight: Int
+    bestHeight: Int,
+    onPauseClick: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        // 1. 현재 높이 & 최고 기록 (오른쪽 상단)
+        // 1. 현재 높이 & 최고 기록 (중앙 상단으로 이동)
         Column(
-            horizontalAlignment = Alignment.End,
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .align(Alignment.TopEnd)
+                .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(16.dp)
+                .padding(top = 16.dp)
         ) {
             Text(
                 text = "높이: ${reachedHeight}m",
@@ -262,7 +272,20 @@ fun InGameHud(
             )
         }
 
-        // 2. 탄약 스프라이트 5개 세로 배치 (오른쪽 하단)
+        // 2. 일시정지 버튼 (우측 상단, R.drawable.pausebutton)
+        Image(
+            painter = painterResource(id = R.drawable.pausebutton),
+            contentDescription = "일시정지",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(16.dp)
+                .size(44.dp)
+                .clickable { onPauseClick() }
+        )
+
+        // 3. 탄약 스프라이트 5개 세로 배치 (우측 하단)
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -272,7 +295,6 @@ fun InGameHud(
                 .padding(end = 16.dp, bottom = 24.dp)
         ) {
             for (i in 0 until maxAmmo) {
-                // 쏠 때마다 위쪽 칸부터 빈 탄약으로 바뀜
                 val isFilled = i >= (maxAmmo - currentAmmo)
                 val bulletRes = if (isFilled) {
                     R.drawable.uibullet
@@ -284,8 +306,144 @@ fun InGameHud(
                     painter = painterResource(id = bulletRes),
                     contentDescription = if (isFilled) "남은 탄약" else "사용한 탄약",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(36.dp) // 이미지 비율에 맞게 크기 조절
+                    modifier = Modifier.size(36.dp)
                 )
+            }
+        }
+    }
+}
+// 모서리 비율은 유지하고 변과 중앙만 늘려주는 9-슬라이스 컨테이너
+@Composable
+fun NineSliceBox(
+    resId: Int,
+    modifier: Modifier = Modifier,
+    cornerFraction: Float = 0.25f, // 원본 이미지에서 모서리가 차지하는 비율 (0.1 ~ 0.4 조절)
+    cornerSize: Dp = 18.dp,        // 화면에 그려질 모서리 크기
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val bitmap = ImageBitmap.imageResource(id = resId)
+
+    Box(
+        contentAlignment = contentAlignment,
+        modifier = modifier.drawBehind {
+            val imgW = bitmap.width
+            val imgH = bitmap.height
+            val dstW = size.width.toInt()
+            val dstH = size.height.toInt()
+            if (imgW < 4 || imgH < 4 || dstW < 4 || dstH < 4) return@drawBehind
+
+            val maxSrcC = (minOf(imgW, imgH) - 1) / 2
+            val srcC = (minOf(imgW, imgH) * cornerFraction).toInt().coerceIn(1, maxSrcC)
+            val dstC = cornerSize.toPx().toInt().coerceIn(1, minOf(dstW, dstH) / 2)
+
+            val srcX = intArrayOf(0, srcC, imgW - srcC)
+            val srcW = intArrayOf(srcC, imgW - srcC * 2, srcC)
+            val srcY = intArrayOf(0, srcC, imgH - srcC)
+            val srcH = intArrayOf(srcC, imgH - srcC * 2, srcC)
+
+            val dstX = intArrayOf(0, dstC, dstW - dstC)
+            val dstWArr = intArrayOf(dstC, dstW - dstC * 2, dstC)
+            val dstY = intArrayOf(0, dstC, dstH - dstC)
+            val dstHArr = intArrayOf(dstC, dstH - dstC * 2, dstC)
+
+            // 이미지를 3x3(9조각)으로 나눠 모서리는 고정, 변과 중앙만 늘려서 그리기
+            for (row in 0..2) {
+                for (col in 0..2) {
+                    if (srcW[col] > 0 && srcH[row] > 0 && dstWArr[col] > 0 && dstHArr[row] > 0) {
+                        drawImage(
+                            image = bitmap,
+                            srcOffset = IntOffset(srcX[col], srcY[row]),
+                            srcSize = IntSize(srcW[col], srcH[row]),
+                            dstOffset = IntOffset(dstX[col], dstY[row]),
+                            dstSize = IntSize(dstWArr[col], dstHArr[row])
+                        )
+                    }
+                }
+            }
+        },
+        content = content
+    )
+}
+
+// 일시정지 화면 오버레이 컴포저블
+@Composable
+fun PauseOverlay(
+    onResume: () -> Unit,
+    onRestart: () -> Unit
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.6f))
+            // 일시정지 중 배경을 눌러도 뒤쪽 Canvas(발사)로 터치가 넘어가지 않게 차단
+            .pointerInput(Unit) {
+                detectTapGestures { }
+            }
+    ) {
+        // 화면 중앙의 넉넉한 사각형 패널 (R.drawable.panel)
+        NineSliceBox(
+            resId = R.drawable.panel,
+            cornerFraction = 0.25f,
+            cornerSize = 22.dp,
+            modifier = Modifier.fillMaxWidth(0.78f)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp, vertical = 36.dp)
+            ) {
+                Text(
+                    text = "PAUSED",
+                    color = Color.White,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = GameFont
+                )
+
+                Spacer(modifier = Modifier.height(28.dp))
+
+                // 계속하기 버튼 (R.drawable.button1)
+                NineSliceBox(
+                    resId = R.drawable.button1,
+                    cornerFraction = 0.25f,
+                    cornerSize = 14.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(60.dp)
+                        .clickable { onResume() }
+                ) {
+                    Text(
+                        text = "계속하기",
+                        color = Color.White,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = GameFont
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 다시하기 버튼 (타이틀 화면으로 복귀)
+                NineSliceBox(
+                    resId = R.drawable.button1,
+                    cornerFraction = 0.25f,
+                    cornerSize = 14.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(60.dp)
+                        .clickable { onRestart() }
+                ) {
+                    Text(
+                        text = "다시하기",
+                        color = Color.White,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = GameFont
+                    )
+                }
             }
         }
     }
@@ -328,6 +486,7 @@ fun AstroCatGame() {
     var showTitle by remember { mutableStateOf(true) } // 타이틀 화면 표시 여부
     var hasStarted by remember { mutableStateOf(false) }
     var isGameOver by remember { mutableStateOf(false) } // 게임 오버 상태 추가
+    var isPaused by remember { mutableStateOf(false) } // 일시정지 상태
     var drones by remember { mutableStateOf(emptyList<Drone>()) }
     var obstacles by remember { mutableStateOf(emptyList<Obstacle>()) }
 
@@ -375,11 +534,12 @@ fun AstroCatGame() {
         showTitle = true
         hasStarted = false
         isGameOver = false
+        isPaused = false
     }
 
     //게임 물리 및 충돌 루프 (게임 오버 시 즉시 정지, 재시작 시 자동 재가동)
-    LaunchedEffect(isGameOver) {
-        if (isGameOver) return@LaunchedEffect
+    LaunchedEffect(isGameOver, isPaused) {
+        if (isGameOver || isPaused) return@LaunchedEffect
 
         while (true) {
             if (screenWidth > 0f && screenHeight > 0f) {
@@ -620,9 +780,8 @@ fun AstroCatGame() {
     }
 
     // 드론 생성 전용 루프 (게임 시작 전이거나 게임 오버면 정지)
-    LaunchedEffect(hasStarted, isGameOver) {
-        if (!hasStarted || isGameOver) return@LaunchedEffect
-
+    LaunchedEffect(hasStarted, isGameOver, isPaused) {
+        if (!hasStarted || isGameOver || isPaused) return@LaunchedEffect
         while (true) {
             delay(Random.nextLong(500L, 1001L)) //스폰 간격 수정 시
             if (screenWidth > 0f && screenHeight > 0f) {
@@ -656,7 +815,7 @@ fun AstroCatGame() {
                     detectTapGestures(
                         onPress = { touchOffset ->
                             // 타이틀이 떠 있거나, 게임 오버거나, 탄약이 없으면 발사하지 않음
-                            if (showTitle || isGameOver || currentAmmo <= 0) return@detectTapGestures
+                            if (showTitle || isGameOver || isPaused || currentAmmo <= 0) return@detectTapGestures
 
                             val touchWorldY = touchOffset.y + cameraY
                             val dx = touchOffset.x - playerX
@@ -737,12 +896,15 @@ fun AstroCatGame() {
         }
 
         // 인게임 UI: 타이틀 화면이 닫힌 직후부터 표시
-        if (!showTitle && !isGameOver) {
+        if (!showTitle) {
             InGameHud(
                 currentAmmo = currentAmmo,
                 maxAmmo = maxAmmo,
                 reachedHeight = reachedHeight,
-                bestHeight = bestHeight
+                bestHeight = bestHeight,
+                onPauseClick = {
+                    if (!isGameOver) isPaused = true
+                }
             )
         }
 
@@ -752,6 +914,13 @@ fun AstroCatGame() {
                 bestHeight = bestHeight,
                 groundHeightPx = groundHeight,
                 onDismiss = { showTitle = false }
+            )
+        }
+        // 일시정지 오버레이
+        if (isPaused && !isGameOver) {
+            PauseOverlay(
+                onResume = { isPaused = false },
+                onRestart = { resetGame() }
             )
         }
 
