@@ -63,6 +63,7 @@ import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.FilterQuality
 // 전체 UI에서 공통으로 사용하는 폰트 (res/font/dunggeunmo.ttf)
 val GameFont = FontFamily(Font(R.font.dunggeunmo))
 
@@ -589,10 +590,28 @@ fun AstroCatGame() {
     var hasStarted by remember { mutableStateOf(false) }
     var isGameOver by remember { mutableStateOf(false) } // 게임 오버 상태 추가
     var isPaused by remember { mutableStateOf(false) } // 일시정지 상태
+
+    // 플레이어 스프라이트 이미지 로드
+    val playerGround1 = ImageBitmap.imageResource(id = R.drawable.player_ground1)
+    val playerGround2 = ImageBitmap.imageResource(id = R.drawable.player_ground2)
+    val playerGround3 = ImageBitmap.imageResource(id = R.drawable.player_ground3)
+    val playerGroundFrames = remember(playerGround1, playerGround2, playerGround3) {
+        listOf(playerGround1, playerGround2, playerGround3, playerGround2) // 1 - 2 - 3 - 2 순서
+    }
+    val playerIdleBitmap = ImageBitmap.imageResource(id = R.drawable.player_idle)
+    val playerShootBitmap = ImageBitmap.imageResource(id = R.drawable.player_shoot)
+    val playerDeadBitmap = ImageBitmap.imageResource(id = R.drawable.player_dead)
+
+    // 플레이어 애니메이션 상태
+    var isOnGround by remember { mutableStateOf(true) }
+    var groundAnimStep by remember { mutableIntStateOf(0) }
+    var shootAnimTimerMs by remember { mutableIntStateOf(0) }
+
     var drones by remember { mutableStateOf(emptyList<Drone>()) }
     var obstacles by remember { mutableStateOf(emptyList<Obstacle>()) }
 
     val playerRadius = 40f
+    val playerSpriteSize = (playerRadius * 3f).toInt() // 실제 이미지 크기에 맞게 조절
     val bulletRadius = 12f //총알 크기
     val droneRadius = 35f //드론 크기
     val bulletSpeed = 35f //총알 속도
@@ -637,6 +656,9 @@ fun AstroCatGame() {
         hasStarted = false
         isGameOver = false
         isPaused = false
+        isOnGround = true
+        groundAnimStep = 0
+        shootAnimTimerMs = 0
     }
 
     //게임 물리 및 충돌 루프 (게임 오버 시 즉시 정지, 재시작 시 자동 재가동)
@@ -659,6 +681,7 @@ fun AstroCatGame() {
                     velocityX = -velocityX * wallBounce
                 }
 
+
                 // 3. 땅 충돌 및 임시 재장전
                 val floorY = screenHeight - groundHeight - playerRadius
                 if (playerY >= floorY) {
@@ -666,6 +689,14 @@ fun AstroCatGame() {
                     velocityX = 0f
                     velocityY = 0f
                     currentAmmo = maxAmmo
+                    isOnGround = true
+                } else {
+                    isOnGround = false
+                }
+
+                // 발사 모션 유지 시간 감소 (일시정지 시 자동으로 함께 멈춤)
+                if (shootAnimTimerMs > 0) {
+                    shootAnimTimerMs = (shootAnimTimerMs - 16).coerceAtLeast(0)
                 }
 
                 // 4. 카메라 상승 + 최고 기록 갱신 + 왕복 드론 & 장애물 생성
@@ -897,6 +928,15 @@ fun AstroCatGame() {
             }
         }
     }
+    // [코루틴 3] 플레이어 땅 대기 애니메이션 (1 -> 2 -> 3 -> 2 반복, 일시정지/게임오버 시 정지)
+    LaunchedEffect(isOnGround, isPaused, isGameOver) {
+        if (!isOnGround || isPaused || isGameOver) return@LaunchedEffect
+
+        while (true) {
+            delay(200L) // 애니메이션 속도 (숫자를 줄이면 더 빨라짐)
+            groundAnimStep = (groundAnimStep + 1) % playerGroundFrames.size
+        }
+    }
 
     val reachedHeight = (-cameraY / 10).toInt()
     // 화면 그리기
@@ -943,6 +983,7 @@ fun AstroCatGame() {
                                 )
 
                                 currentAmmo -= 1
+                                shootAnimTimerMs = 150 // 약 0.15초 동안 player_shoot 표시
                             }
                         }
                     )
@@ -987,12 +1028,24 @@ fun AstroCatGame() {
                 )
             }
 
-            // 5. 캐릭터 그리기
+            // 5. 캐릭터 그리기 (우선순위: 사망 > 발사 > 땅 대기 > 공중 대기)
             if (screenWidth > 0f) {
-                drawCircle(
-                    color = Color(0xFFFFD54F),
-                    radius = playerRadius,
-                    center = Offset(playerX, playerY - cameraY)
+                val currentPlayerBitmap = when {
+                    isGameOver -> playerDeadBitmap
+                    shootAnimTimerMs > 0 -> playerShootBitmap
+                    isOnGround -> playerGroundFrames[groundAnimStep]
+                    else -> playerIdleBitmap
+                }
+
+                val halfSize = playerSpriteSize / 2f
+                drawImage(
+                    image = currentPlayerBitmap,
+                    dstOffset = IntOffset(
+                        x = (playerX - halfSize).toInt(),
+                        y = (playerY - cameraY - halfSize).toInt()
+                    ),
+                    dstSize = IntSize(playerSpriteSize, playerSpriteSize),
+                    filterQuality = FilterQuality.None // 픽셀 아트 흐림 방지
                 )
             }
         }
