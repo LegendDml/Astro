@@ -1,5 +1,6 @@
 package com.example.Astro
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -31,6 +32,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -134,6 +136,14 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AstroCatGame() {
+    // 최고 기록 저장용 SharedPreferences
+    val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences("astro_cat_prefs", Context.MODE_PRIVATE)
+    }
+    var bestHeight by remember {
+        mutableIntStateOf(prefs.getInt("BestHeight", 0))
+    }
     var screenWidth by remember { mutableFloatStateOf(0f) }
     var screenHeight by remember { mutableFloatStateOf(0f) }
 
@@ -181,6 +191,13 @@ fun AstroCatGame() {
     val wallBounce = 0.8f //벽 반사 탄성
 
     val cameraTriggerRatio = 0.4f //카메라가 올라가는 기준점 (중앙 보다 살짝 위)
+    // 현재 높이가 최고 기록을 넘으면 상태 갱신 + 기기 저장
+    fun updateBestHeight(currentHeight: Int) {
+        if (currentHeight > bestHeight) {
+            bestHeight = currentHeight
+            prefs.edit().putInt("BestHeight", bestHeight).apply()
+        }
+    }
 
     //초기화 함수
     fun resetGame() {
@@ -228,10 +245,13 @@ fun AstroCatGame() {
                     currentAmmo = maxAmmo
                 }
 
-                // 4. 카메라 상승 + 왕복 드론 & 장애물 생성
+                // 4. 카메라 상승 + 최고 기록 갱신 + 왕복 드론 & 장애물 생성
                 val targetCameraY = playerY - (screenHeight * cameraTriggerRatio)
                 if (targetCameraY < cameraY) {
                     cameraY = targetCameraY
+
+                    // 올라가는 도중 최고 기록을 넘기면 즉시 갱신 및 저장
+                    updateBestHeight((-cameraY / 10).toInt())
 
                     // 4-1. 왕복 드론 생성
                     if (cameraY <= nextPatrolSpawnCameraY) {
@@ -410,7 +430,7 @@ fun AstroCatGame() {
                 bullets = remainingBullets
                 drones = remainingDrones
 
-                // 9. 게임 오버 판정 (드론 충돌 / 장애물 충돌 / 카메라 아래로 완전 낙사)
+                // 9. 게임 오버 판정
                 val fellOutOfScreen = (playerY - playerRadius) > (cameraY + screenHeight)
                 val hitByDrone = drones.any { drone ->
                     hypot(playerX - drone.x, playerY - drone.y) <= playerRadius + droneRadius
@@ -428,8 +448,10 @@ fun AstroCatGame() {
                 }
 
                 if (fellOutOfScreen || hitByDrone || hitByObstacle) {
+                    // 게임 오버 시점에도 최고 기록 한 번 더 확인 및 저장
+                    updateBestHeight((-cameraY / 10).toInt())
                     isGameOver = true
-                    break // 현재 프레임에서 루프 즉시 종료
+                    break
                 }
             }
             delay(16L)
@@ -472,7 +494,6 @@ fun AstroCatGame() {
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = { touchOffset ->
-                            // 게임 오버거나 탄약이 없으면 발사 불가
                             if (isGameOver || currentAmmo <= 0) return@detectTapGestures
 
                             val touchWorldY = touchOffset.y + cameraY
@@ -512,7 +533,7 @@ fun AstroCatGame() {
                 size = Size(size.width, groundHeight)
             )
 
-            // 2. 장애물 그리기 (회색 사각형)
+            // 2. 장애물 그리기
             obstacles.forEach { obstacle ->
                 drawRect(
                     color = Color(0xFF9E9E9E),
@@ -524,8 +545,8 @@ fun AstroCatGame() {
             // 3. 드론 그리기
             drones.forEach { drone ->
                 val droneColor = when (drone.type) {
-                    DroneType.CHASE -> Color(0xFFBA68C8)  // 보라색 (추적)
-                    DroneType.PATROL -> Color(0xFF4FC3F7) // 하늘색 (좌우 왕복)
+                    DroneType.CHASE -> Color(0xFFBA68C8)
+                    DroneType.PATROL -> Color(0xFF4FC3F7)
                 }
                 drawCircle(
                     color = droneColor,
@@ -565,19 +586,29 @@ fun AstroCatGame() {
                 .padding(16.dp)
         )
 
-        // 임시 높이 UI (오른쪽 상단)
-        Text(
-            text = "높이: ${reachedHeight}m",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
+        // 임시 현재 높이 & 최고 기록 UI (오른쪽 상단)
+        Column(
+            horizontalAlignment = Alignment.End,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .padding(16.dp)
-        )
+        ) {
+            Text(
+                text = "높이: ${reachedHeight}m",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "최고: ${bestHeight}m",
+                color = Color(0xFFFFD54F),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
 
-        // 게임 오버 오버레이 UI (반투명 배경 + 문구 + 도달 높이 + 다시 시작 버튼)
+        // 게임 오버 오버레이 UI
         if (isGameOver) {
             Box(
                 modifier = Modifier
@@ -600,6 +631,13 @@ fun AstroCatGame() {
                         text = "도달 높이: ${reachedHeight}m",
                         color = Color.White,
                         fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "최고 기록: ${bestHeight}m",
+                        color = Color(0xFFFFD54F),
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(32.dp))
