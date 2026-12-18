@@ -92,9 +92,43 @@ data class Drone(
 )
 
 // 장애물 종류
+// 장애물 종류
 enum class ObstacleType {
-    WALL_SPIKE, // 좌/우 벽에 붙은 세로 가시 장애물
-    MOVING      // 좌우로 벽을 튕기며 왕복하는 장애물
+    LEFT_WALL_SPIKE,  // 왼쪽 벽 가시 (leftspike)
+    RIGHT_WALL_SPIKE, // 오른쪽 벽 가시 (rightspike)
+    MOVING            // 좌우 왕복 가시 (movingspike)
+}
+// 가시 끝 투명 여백을 감안해 히트박스를 살짝 안쪽으로 줄여서 충돌 판정
+private fun isCircleIntersectingObstacle(
+    cx: Float,
+    cy: Float,
+    radius: Float,
+    obstacle: Obstacle,
+    paddingRatio: Float = 0.18f // 0.15 ~ 0.25 사이로 조절 (클수록 판정이 여유로워짐)
+): Boolean {
+    val padX = obstacle.width * paddingRatio
+    val padY = obstacle.height * paddingRatio
+
+    val (hitX, hitW) = when (obstacle.type) {
+        // 왼쪽 벽 가시: 벽쪽(왼쪽)은 붙이고, 가시가 튀어나온 오른쪽 끝만 안쪽으로 축소
+        ObstacleType.LEFT_WALL_SPIKE -> obstacle.x to (obstacle.width - padX)
+        // 오른쪽 벽 가시: 벽쪽(오른쪽)은 붙이고, 가시가 튀어나온 왼쪽 끝만 안쪽으로 축소
+        ObstacleType.RIGHT_WALL_SPIKE -> (obstacle.x + padX) to (obstacle.width - padX)
+        // 왕복 가시: 양쪽 끝 모두 안쪽으로 축소
+        ObstacleType.MOVING -> (obstacle.x + padX) to (obstacle.width - padX * 2f)
+    }
+    val hitY = obstacle.y + padY
+    val hitH = obstacle.height - padY * 2f
+
+    return isCircleIntersectingRect(
+        cx = cx,
+        cy = cy,
+        radius = radius,
+        rx = hitX,
+        ry = hitY,
+        rw = hitW.coerceAtLeast(1f),
+        rh = hitH.coerceAtLeast(1f)
+    )
 }
 // 장애물 정보 (사각형 기준 왼쪽 위 좌표 x, y와 크기 width, height)
 data class Obstacle(
@@ -668,6 +702,10 @@ fun AstroCatGame() {
         )
     }.map { ImageBitmap.imageResource(id = it) }
 
+    // 장애물 스프라이트 이미지 로드 (낱개 PNG)
+    val leftSpikeBitmap = ImageBitmap.imageResource(id = R.drawable.leftspike)
+    val rightSpikeBitmap = ImageBitmap.imageResource(id = R.drawable.rightspike)
+    val movingSpikeBitmap = ImageBitmap.imageResource(id = R.drawable.movingspike)
     // 발사 이펙트 목록
     var shotEffects by remember { mutableStateOf(emptyList<ShotEffect>()) }
 
@@ -686,10 +724,16 @@ fun AstroCatGame() {
     val patrolDroneWidth = 180 // 왕복 드론 가로 크기
     val deadEffectSize = 150 // 파괴 이펙트 크기
     val deadEffectFrameMs = 80 // 파괴 이펙트 프레임당 시간
-    val wallObstacleWidth = 50f      // 벽 가시 가로 폭 (나중에 이미지 크기에 맞춰 수정)
-    val wallObstacleHeight = 180f    // 벽 가시 세로 길이
-    val movingObstacleWidth = 110f   // 왕복 장애물 가로 폭
-    val movingObstacleHeight = 60f   // 왕복 장애물 세로 높이
+    val wallObstacleHeight = 260f
+    val leftWallObstacleWidth =
+        wallObstacleHeight * (leftSpikeBitmap.width.toFloat() / leftSpikeBitmap.height.toFloat())
+    val rightWallObstacleWidth =
+        wallObstacleHeight * (rightSpikeBitmap.width.toFloat() / rightSpikeBitmap.height.toFloat())
+    val movingObstacleWidth = 220f
+    val movingObstacleHeight =
+        movingObstacleWidth / (movingSpikeBitmap.width.toFloat() / movingSpikeBitmap.height.toFloat())
+
+    val obstacleHitboxPaddingRatio = 0.18f // 가시 끝 투명 여백 보정 비율
     val movingObstacleSpeed = 6f     // 왕복 장애물 이동 속도
     val minSpawnVerticalGap = 280f // 왕복 드론과 장애물 사이 최소 세로 간격
     val gravity = 0.8f //중력
@@ -804,7 +848,7 @@ fun AstroCatGame() {
                         nextPatrolSpawnCameraY = safeTopY - Random.nextInt(400, 901).toFloat()
                     }
 
-                    // 4-2. 장애물 생성
+                    // 4-2. 장애물 생성 (왼쪽 벽 가시 / 오른쪽 벽 가시 / 좌우 왕복 가시)
                     if (cameraY <= nextObstacleSpawnCameraY) {
                         val isWallSpike = Random.nextBoolean()
                         val obstacleHeight = if (isWallSpike) wallObstacleHeight else movingObstacleHeight
@@ -819,14 +863,23 @@ fun AstroCatGame() {
 
                         val newObstacle = if (isWallSpike) {
                             val isLeftWall = Random.nextBoolean()
-                            val spawnX = if (isLeftWall) 0f else screenWidth - wallObstacleWidth
-                            Obstacle(
-                                x = spawnX,
-                                y = safeTopY,
-                                width = wallObstacleWidth,
-                                height = wallObstacleHeight,
-                                type = ObstacleType.WALL_SPIKE
-                            )
+                            if (isLeftWall) {
+                                Obstacle(
+                                    x = 0f,
+                                    y = safeTopY,
+                                    width = leftWallObstacleWidth,
+                                    height = wallObstacleHeight,
+                                    type = ObstacleType.LEFT_WALL_SPIKE
+                                )
+                            } else {
+                                Obstacle(
+                                    x = screenWidth - rightWallObstacleWidth,
+                                    y = safeTopY,
+                                    width = rightWallObstacleWidth,
+                                    height = wallObstacleHeight,
+                                    type = ObstacleType.RIGHT_WALL_SPIKE
+                                )
+                            }
                         } else {
                             val maxSpawnX = (screenWidth - movingObstacleWidth).coerceAtLeast(0f)
                             val spawnX = Random.nextFloat() * maxSpawnX
@@ -935,14 +988,12 @@ fun AstroCatGame() {
 
                 for (bullet in movedBullets) {
                     val hitObstacle = obstacles.any { obstacle ->
-                        isCircleIntersectingRect(
+                        isCircleIntersectingObstacle(
                             cx = bullet.x,
                             cy = bullet.y,
                             radius = bulletRadius,
-                            rx = obstacle.x,
-                            ry = obstacle.y,
-                            rw = obstacle.width,
-                            rh = obstacle.height
+                            obstacle = obstacle,
+                            paddingRatio = obstacleHitboxPaddingRatio
                         )
                     }
 
@@ -977,14 +1028,12 @@ fun AstroCatGame() {
                     hypot(playerX - drone.x, playerY - drone.y) <= playerRadius + droneRadius
                 }
                 val hitByObstacle = obstacles.any { obstacle ->
-                    isCircleIntersectingRect(
+                    isCircleIntersectingObstacle(
                         cx = playerX,
                         cy = playerY,
                         radius = playerRadius,
-                        rx = obstacle.x,
-                        ry = obstacle.y,
-                        rw = obstacle.width,
-                        rh = obstacle.height
+                        obstacle = obstacle,
+                        paddingRatio = obstacleHitboxPaddingRatio
                     )
                 }
 
@@ -1105,12 +1154,30 @@ fun AstroCatGame() {
                 size = Size(size.width, groundHeight)
             )
 
-            // 2. 장애물 그리기
+            // 2. 장애물 그리기 (원본 비율 유지 + 벽 가시는 화면 끝에 틈 없이 밀착)
             obstacles.forEach { obstacle ->
-                drawRect(
-                    color = Color(0xFF9E9E9E),
-                    topLeft = Offset(obstacle.x, obstacle.y - cameraY),
-                    size = Size(obstacle.width, obstacle.height)
+                val spikeBitmap = when (obstacle.type) {
+                    ObstacleType.LEFT_WALL_SPIKE -> leftSpikeBitmap
+                    ObstacleType.RIGHT_WALL_SPIKE -> rightSpikeBitmap
+                    ObstacleType.MOVING -> movingSpikeBitmap
+                }
+
+                val drawWidth = obstacle.width.toInt()
+                val drawHeight = obstacle.height.toInt()
+                val dstX = when (obstacle.type) {
+                    ObstacleType.LEFT_WALL_SPIKE -> 0
+                    ObstacleType.RIGHT_WALL_SPIKE -> size.width.toInt() - drawWidth
+                    ObstacleType.MOVING -> obstacle.x.toInt()
+                }
+
+                drawImage(
+                    image = spikeBitmap,
+                    dstOffset = IntOffset(
+                        x = dstX,
+                        y = (obstacle.y - cameraY).toInt()
+                    ),
+                    dstSize = IntSize(drawWidth, drawHeight),
+                    filterQuality = FilterQuality.None
                 )
             }
 
