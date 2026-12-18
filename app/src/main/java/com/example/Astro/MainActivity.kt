@@ -68,6 +68,10 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.rotate
 import kotlin.math.atan2
 import android.util.Log
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 // 전체 UI에서 공통으로 사용하는 폰트 (res/font/dunggeunmo.ttf)
 val GameFont = FontFamily(Font(R.font.dunggeunmo))
 
@@ -884,6 +888,23 @@ fun AstroCatGame() {
         explosions = emptyList()
         droneAnimStep = 0
         shotEffects = emptyList()
+    }
+    // 백그라운드 전환 / 화면 이탈(홈 버튼, 앱 전환, 화면 꺼짐 등) 시 자동 일시정지
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                // 플레이 중일 때만 일시정지 켜기 (타이틀·게임오버 화면과 겹침 방지)
+                if (!showTitle && !isGameOver && !isPaused) {
+                    Log.d("CoroutineTest", "[생명주기] 화면 이탈/백그라운드 전환 -> 자동 일시정지")
+                    isPaused = true
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     //게임 물리 및 충돌 루프 (게임 오버 시 즉시 정지, 재시작 시 자동 재가동)
