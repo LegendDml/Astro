@@ -6,10 +6,15 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +87,7 @@ private fun isCircleIntersectingRect(
     val closestY = cy.coerceIn(ry, ry + rh)
     return hypot(cx - closestX, cy - closestY) <= radius
 }
+// 기존 왕복 드론/장애물과 최소 세로 간격(minGap)이 확보되도록 생성 위치(상단 Y)를 위로 조정
 private fun findSafeSpawnTopY(
     initialTopY: Float,
     height: Float,
@@ -153,6 +159,7 @@ fun AstroCatGame() {
 
     // 게임 시작 여부와 드론 상태 (타이머 변수 제거)
     var hasStarted by remember { mutableStateOf(false) }
+    var isGameOver by remember { mutableStateOf(false) } // 게임 오버 상태 추가
     var drones by remember { mutableStateOf(emptyList<Drone>()) }
     var obstacles by remember { mutableStateOf(emptyList<Obstacle>()) }
 
@@ -175,9 +182,27 @@ fun AstroCatGame() {
 
     val cameraTriggerRatio = 0.4f //카메라가 올라가는 기준점 (중앙 보다 살짝 위)
 
+    //초기화 함수
+    fun resetGame() {
+        playerX = screenWidth / 2f
+        playerY = screenHeight - groundHeight - playerRadius
+        velocityX = 0f
+        velocityY = 0f
+        cameraY = 0f
+        nextPatrolSpawnCameraY = -Random.nextInt(250, 501).toFloat()
+        nextObstacleSpawnCameraY = -Random.nextInt(450, 751).toFloat()
+        currentAmmo = maxAmmo
+        bullets = emptyList()
+        drones = emptyList()
+        obstacles = emptyList()
+        hasStarted = false
+        isGameOver = false
+    }
 
-    // [코루틴 1] 게임 물리 및 충돌 루프 (약 60 FPS)
-    LaunchedEffect(Unit) {
+    //게임 물리 및 충돌 루프 (게임 오버 시 즉시 정지, 재시작 시 자동 재가동)
+    LaunchedEffect(isGameOver) {
+        if (isGameOver) return@LaunchedEffect
+
         while (true) {
             if (screenWidth > 0f && screenHeight > 0f) {
                 // 1. 캐릭터 이동
@@ -203,7 +228,7 @@ fun AstroCatGame() {
                     currentAmmo = maxAmmo
                 }
 
-                // 4. 카메라 상승 + 왕복 드론 & 장애물 생성 (겹침 방지 적용)
+                // 4. 카메라 상승 + 왕복 드론 & 장애물 생성
                 val targetCameraY = playerY - (screenHeight * cameraTriggerRatio)
                 if (targetCameraY < cameraY) {
                     cameraY = targetCameraY
@@ -225,16 +250,15 @@ fun AstroCatGame() {
 
                         drones = drones + Drone(
                             x = spawnX,
-                            y = safeTopY + droneRadius, // 드론은 중심 좌표 기준
+                            y = safeTopY + droneRadius,
                             type = DroneType.PATROL,
                             vx = direction * patrolDroneSpeed
                         )
 
-                        // 밀려 올라간 실제 생성 위치를 기준으로 다음 생성 높이 갱신
                         nextPatrolSpawnCameraY = safeTopY - Random.nextInt(400, 901).toFloat()
                     }
 
-                    // 4-2. 장애물 생성 (벽 가시 또는 좌우 왕복 장애물 중 랜덤)
+                    // 4-2. 장애물 생성
                     if (cameraY <= nextObstacleSpawnCameraY) {
                         val isWallSpike = Random.nextBoolean()
                         val obstacleHeight = if (isWallSpike) wallObstacleHeight else movingObstacleHeight
@@ -385,17 +409,39 @@ fun AstroCatGame() {
                 }
                 bullets = remainingBullets
                 drones = remainingDrones
+
+                // 9. 게임 오버 판정 (드론 충돌 / 장애물 충돌 / 카메라 아래로 완전 낙사)
+                val fellOutOfScreen = (playerY - playerRadius) > (cameraY + screenHeight)
+                val hitByDrone = drones.any { drone ->
+                    hypot(playerX - drone.x, playerY - drone.y) <= playerRadius + droneRadius
+                }
+                val hitByObstacle = obstacles.any { obstacle ->
+                    isCircleIntersectingRect(
+                        cx = playerX,
+                        cy = playerY,
+                        radius = playerRadius,
+                        rx = obstacle.x,
+                        ry = obstacle.y,
+                        rw = obstacle.width,
+                        rh = obstacle.height
+                    )
+                }
+
+                if (fellOutOfScreen || hitByDrone || hitByObstacle) {
+                    isGameOver = true
+                    break // 현재 프레임에서 루프 즉시 종료
+                }
             }
             delay(16L)
         }
     }
 
-    // 드론 생성 전용 루프 (첫 터치 후 0.5초 ~ 1초 랜덤 간격)
-    LaunchedEffect(hasStarted) {
-        if (!hasStarted) return@LaunchedEffect
+    // 드론 생성 전용 루프 (게임 시작 전이거나 게임 오버면 정지)
+    LaunchedEffect(hasStarted, isGameOver) {
+        if (!hasStarted || isGameOver) return@LaunchedEffect
 
         while (true) {
-            delay(Random.nextLong(500L, 1001L))
+            delay(Random.nextLong(500L, 1001L)) //스폰 간격 수정 시
             if (screenWidth > 0f && screenHeight > 0f) {
                 val spawnX = Random.nextFloat() * (screenWidth - droneRadius * 2) + droneRadius
                 val spawnY = cameraY + screenHeight + droneRadius
@@ -408,6 +454,7 @@ fun AstroCatGame() {
         }
     }
 
+    val reachedHeight = (-cameraY / 10).toInt()
     // 화면 그리기
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(
@@ -425,7 +472,8 @@ fun AstroCatGame() {
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = { touchOffset ->
-                            if (currentAmmo <= 0) return@detectTapGestures
+                            // 게임 오버거나 탄약이 없으면 발사 불가
+                            if (isGameOver || currentAmmo <= 0) return@detectTapGestures
 
                             val touchWorldY = touchOffset.y + cameraY
                             val dx = touchOffset.x - playerX
@@ -519,7 +567,7 @@ fun AstroCatGame() {
 
         // 임시 높이 UI (오른쪽 상단)
         Text(
-            text = "높이: ${(-cameraY / 10).toInt()}m",
+            text = "높이: ${reachedHeight}m",
             color = Color.White,
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
@@ -528,5 +576,43 @@ fun AstroCatGame() {
                 .statusBarsPadding()
                 .padding(16.dp)
         )
+
+        // 게임 오버 오버레이 UI (반투명 배경 + 문구 + 도달 높이 + 다시 시작 버튼)
+        if (isGameOver) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.65f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "GAME OVER",
+                        color = Color(0xFFFF5252),
+                        fontSize = 42.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "도달 높이: ${reachedHeight}m",
+                        color = Color.White,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(32.dp))
+                    Button(onClick = { resetGame() }) {
+                        Text(
+                            text = "다시 시작",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
