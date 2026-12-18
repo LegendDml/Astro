@@ -610,7 +610,7 @@ fun AstroCatGame() {
     var drones by remember { mutableStateOf(emptyList<Drone>()) }
     var obstacles by remember { mutableStateOf(emptyList<Obstacle>()) }
 
-    val playerRadius = 40f
+    val playerRadius = 150f
     val playerSpriteSize = (playerRadius * 3f).toInt() // 실제 이미지 크기에 맞게 조절
     val bulletRadius = 12f //총알 크기
     val droneRadius = 35f //드론 크기
