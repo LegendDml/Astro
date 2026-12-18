@@ -623,6 +623,7 @@ fun AstroCatGame() {
 
     // 카메라의 현재 Y 위치 (위로 올라갈수록 음수로 작아짐)
     var cameraY by remember { mutableFloatStateOf(0f) }
+    var reachedHeight by remember { mutableIntStateOf(0) } // 플레이어 시작 위치(0m) 기준 최고 도달 높이
 
     // 다음 왕복 드론이 생성될 목표 카메라 높이
     var nextPatrolSpawnCameraY by remember {
@@ -737,7 +738,10 @@ fun AstroCatGame() {
     val movingObstacleSpeed = 6f     // 왕복 장애물 이동 속도
     val minSpawnVerticalGap = 280f // 왕복 드론과 장애물 사이 최소 세로 간격
     val gravity = 0.8f //중력
-    val groundHeight = 200f // 땅 높이
+    // 바닥 높이 (나중에 도시 배경 인도 높이에 맞춰 이 숫자만 조절하면 됨)
+    val groundHeight = 320f
+    val heightPixelsPerMeter = 10f   // 1m당 픽셀 수
+    val initialSpawnClearance = 450f // 초반 상단 스폰 시 플레이어 머리 위로 비워둘 안전 여백
     val recoilPower = 24f //반동 세기
     val wallBounce = 0.8f //벽 반사 탄성
 
@@ -750,15 +754,105 @@ fun AstroCatGame() {
             prefs.edit().putInt("BestHeight", bestHeight).apply()
         }
     }
+    // 바닥 높이에 맞춘 플레이어 시작 Y 좌표 (0m 기준점)
+    fun getStartPlayerY(): Float = screenHeight - groundHeight - playerRadius
 
+    // 타이틀이 닫힐 때 플레이어 머리 위 안전 거리 바깥(화면 상단)에 드론·장애물을 미리 배치
+    fun spawnInitialUpperEntities() {
+        if (screenWidth <= 0f || screenHeight <= 0f) return
+
+        val safeBottomY = getStartPlayerY() - playerRadius - initialSpawnClearance
+        if (safeBottomY <= 0f) return
+
+        val initialDrones = mutableListOf<Drone>()
+        val initialObstacles = mutableListOf<Obstacle>()
+
+        // 첫 2개는 왕복 드론과 장애물이 최소 1개씩 섞여 나오도록 랜덤 순서 지정
+        val spawnOrder = mutableListOf(true, false).apply { shuffle() }
+        var spawnIndex = 0
+        var currentBottomY = safeBottomY
+
+        while (currentBottomY > 0f) {
+            val spawnPatrolDrone = if (spawnIndex < spawnOrder.size) {
+                spawnOrder[spawnIndex]
+            } else {
+                Random.nextBoolean()
+            }
+            spawnIndex++
+
+            if (spawnPatrolDrone) {
+                val itemHeight = droneRadius * 2f
+                val topY = currentBottomY - itemHeight
+                if (topY < 0f) break
+
+                val maxSpawnX = (screenWidth - droneRadius * 2f).coerceAtLeast(0f)
+                val spawnX = Random.nextFloat() * maxSpawnX + droneRadius
+                val direction = if (Random.nextBoolean()) 1f else -1f
+
+                initialDrones.add(
+                    Drone(
+                        x = spawnX,
+                        y = topY + droneRadius,
+                        type = DroneType.PATROL,
+                        vx = direction * patrolDroneSpeed
+                    )
+                )
+                currentBottomY = topY - minSpawnVerticalGap - Random.nextInt(30, 121).toFloat()
+            } else {
+                val isWallSpike = Random.nextBoolean()
+                val itemHeight = if (isWallSpike) wallObstacleHeight else movingObstacleHeight
+                val topY = currentBottomY - itemHeight
+                if (topY < 0f) break
+
+                val obstacle = if (isWallSpike) {
+                    if (Random.nextBoolean()) {
+                        Obstacle(
+                            x = 0f,
+                            y = topY,
+                            width = leftWallObstacleWidth,
+                            height = wallObstacleHeight,
+                            type = ObstacleType.LEFT_WALL_SPIKE
+                        )
+                    } else {
+                        Obstacle(
+                            x = screenWidth - rightWallObstacleWidth,
+                            y = topY,
+                            width = rightWallObstacleWidth,
+                            height = wallObstacleHeight,
+                            type = ObstacleType.RIGHT_WALL_SPIKE
+                        )
+                    }
+                } else {
+                    val maxSpawnX = (screenWidth - movingObstacleWidth).coerceAtLeast(0f)
+                    val spawnX = Random.nextFloat() * maxSpawnX
+                    val direction = if (Random.nextBoolean()) 1f else -1f
+                    Obstacle(
+                        x = spawnX,
+                        y = topY,
+                        width = movingObstacleWidth,
+                        height = movingObstacleHeight,
+                        type = ObstacleType.MOVING,
+                        vx = direction * movingObstacleSpeed
+                    )
+                }
+
+                initialObstacles.add(obstacle)
+                currentBottomY = topY - minSpawnVerticalGap - Random.nextInt(30, 121).toFloat()
+            }
+        }
+
+        drones = initialDrones
+        obstacles = initialObstacles
+    }
     //초기화 함수
     // 다시 시작 시 타이틀 화면이 켜진 초기 상태로 복귀
     fun resetGame() {
         playerX = screenWidth / 2f
-        playerY = screenHeight - groundHeight - playerRadius
+        playerY = getStartPlayerY()
         velocityX = 0f
         velocityY = 0f
         cameraY = 0f
+        reachedHeight = 0
         nextPatrolSpawnCameraY = -Random.nextInt(250, 501).toFloat()
         nextObstacleSpawnCameraY = -Random.nextInt(450, 751).toFloat()
         currentAmmo = maxAmmo
@@ -799,7 +893,7 @@ fun AstroCatGame() {
 
 
                 // 3. 땅 충돌 및 임시 재장전
-                val floorY = screenHeight - groundHeight - playerRadius
+                val floorY = getStartPlayerY()
                 if (playerY >= floorY) {
                     playerY = floorY
                     velocityX = 0f
@@ -808,6 +902,15 @@ fun AstroCatGame() {
                     isOnGround = true
                 } else {
                     isOnGround = false
+                }
+
+                // 플레이어 시작 위치(floorY)를 0m로 두고 최고 도달 높이 실시간 갱신
+                val currentHeight = ((floorY - playerY) / heightPixelsPerMeter)
+                    .toInt()
+                    .coerceAtLeast(0)
+                if (currentHeight > reachedHeight) {
+                    reachedHeight = currentHeight
+                    updateBestHeight(reachedHeight)
                 }
 
                 // 발사 모션 유지 시간 감소 (일시정지 시 자동으로 함께 멈춤)
@@ -821,7 +924,7 @@ fun AstroCatGame() {
                     cameraY = targetCameraY
 
                     // 올라가는 도중 최고 기록을 넘기면 즉시 갱신 및 저장
-                    updateBestHeight((-cameraY / 10).toInt())
+                    //updateBestHeight((-cameraY / 10).toInt())
 
                     // 4-1. 왕복 드론 생성
                     if (cameraY <= nextPatrolSpawnCameraY) {
@@ -1039,7 +1142,11 @@ fun AstroCatGame() {
 
                 if (fellOutOfScreen || hitByDrone || hitByObstacle) {
                     // 게임 오버 시점에도 최고 기록 한 번 더 확인 및 저장
-                    updateBestHeight((-cameraY / 10).toInt())
+                    if (fellOutOfScreen || hitByDrone || hitByObstacle) {
+                        updateBestHeight(reachedHeight)
+                        isGameOver = true
+                        break
+                    }
                     isGameOver = true
                     break
                 }
@@ -1084,7 +1191,7 @@ fun AstroCatGame() {
         }
     }
 
-    val reachedHeight = (-cameraY / 10).toInt()
+   // val reachedHeight = (-cameraY / 10).toInt()
     // 화면 그리기
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(
@@ -1092,12 +1199,13 @@ fun AstroCatGame() {
                 .fillMaxSize()
                 .background(Color(0xFF1E1E2E))
                 .onSizeChanged { size ->
-                    if (screenWidth == 0f) {
-                        playerX = size.width / 2f
-                        playerY = size.height - groundHeight - playerRadius
-                    }
+                    val isFirstMeasure = screenWidth == 0f
                     screenWidth = size.width.toFloat()
                     screenHeight = size.height.toFloat()
+                    if (isFirstMeasure) {
+                        playerX = screenWidth / 2f
+                        playerY = getStartPlayerY()
+                    }
                 }
                 .pointerInput(Unit) {
                     detectTapGestures(
@@ -1344,7 +1452,10 @@ fun AstroCatGame() {
             TitleOverlay(
                 bestHeight = bestHeight,
                 groundHeightPx = groundHeight,
-                onDismiss = { showTitle = false }
+                onDismiss = {
+                    showTitle = false
+                    spawnInitialUpperEntities()
+                }
             )
         }
         // 일시정지 오버레이
