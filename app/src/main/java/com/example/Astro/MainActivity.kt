@@ -72,6 +72,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.withFrameNanos
 // 전체 UI에서 공통으로 사용하는 폰트 (res/font/dunggeunmo.ttf)
 val GameFont = FontFamily(Font(R.font.dunggeunmo))
 
@@ -919,6 +920,31 @@ fun AstroCatGame() {
         var minMs = Double.MAX_VALUE
         var maxMs = 0.0
         try {while (true) {
+            val frameTimeNs = withFrameNanos { it }
+            if (lastFrameNs != 0L) {
+                val diffMs = (frameTimeNs - lastFrameNs) / 1_000_000.0
+                frameCount++
+                sumMs += diffMs
+                if (diffMs < minMs) minMs = diffMs
+                if (diffMs > maxMs) maxMs = diffMs
+
+                if (frameCount == 100) {
+                    val avgMs = sumMs / frameCount
+                    val fps = if (avgMs > 0.0) 1000.0 / avgMs else 0.0
+                    Log.d(
+                        "FrameTest",
+                        String.format(
+                            "[withFrameNanos] 평균=%.2fms (min=%.2f, max=%.2f), FPS=%.1f",
+                            avgMs, minMs, maxMs, fps
+                        )
+                    )
+                    frameCount = 0
+                    sumMs = 0.0
+                    minMs = Double.MAX_VALUE
+                    maxMs = 0.0
+                }
+            }
+            lastFrameNs = frameTimeNs
             if (screenWidth > 0f && screenHeight > 0f) {
                 // 1. 캐릭터 이동
                 velocityY += gravity
@@ -1204,31 +1230,7 @@ fun AstroCatGame() {
                 }
             }
             delay(16L)
-            //실험
-            val nowNs = System.nanoTime()
-            val diffMs = (nowNs - lastFrameNs) / 1_000_000.0
-            lastFrameNs = nowNs
 
-            frameCount++
-            sumMs += diffMs
-            if (diffMs < minMs) minMs = diffMs
-            if (diffMs > maxMs) maxMs = diffMs
-
-            if (frameCount == 100) {
-                val avgMs = sumMs / frameCount
-                val fps = if (avgMs > 0.0) 1000.0 / avgMs else 0.0
-                Log.d(
-                    "FrameTest",
-                    String.format(
-                        "[delay(16L)] 평균=%.2fms (min=%.2f, max=%.2f), FPS=%.1f",
-                        avgMs, minMs, maxMs, fps
-                    )
-                )
-                frameCount = 0
-                sumMs = 0.0
-                minMs = Double.MAX_VALUE
-                maxMs = 0.0
-            }
         }} finally {
             Log.d("CoroutineTest", "[물리 루프] 종료/취소 (isGameOver=$isGameOver, isPaused=$isPaused)")
         }
