@@ -644,9 +644,7 @@ fun AstroCatGame() {
     }
 
     val maxAmmo = 5
-    //var currentAmmo by remember { mutableIntStateOf(maxAmmo) }
-    // 수정 후 (실험용)
-    var currentAmmo by remember(reachedHeight) { mutableIntStateOf(maxAmmo) }
+    var currentAmmo by remember { mutableIntStateOf(maxAmmo) }
     var bullets by remember { mutableStateOf(emptyList<Bullet>()) }
 
     // 게임 시작 여부와 드론 상태 (타이머 변수 제거)
