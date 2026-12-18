@@ -627,10 +627,10 @@ fun AstroCatGame() {
 
     // 다음 왕복 드론이 생성될 목표 카메라 높이
     var nextPatrolSpawnCameraY by remember {
-        mutableFloatStateOf(-Random.nextInt(250, 501).toFloat())
+        mutableFloatStateOf(-Random.nextInt(450, 851).toFloat())
     }
     var nextObstacleSpawnCameraY by remember {
-        mutableFloatStateOf(-Random.nextInt(450, 751).toFloat())
+        mutableFloatStateOf(-Random.nextInt(650, 1151).toFloat())
     }
 
     val maxAmmo = 5
@@ -736,7 +736,9 @@ fun AstroCatGame() {
 
     val obstacleHitboxPaddingRatio = 0.18f // 가시 끝 투명 여백 보정 비율
     val movingObstacleSpeed = 6f     // 왕복 장애물 이동 속도
-    val minSpawnVerticalGap = 280f // 왕복 드론과 장애물 사이 최소 세로 간격
+    val minSpawnVerticalGap = 420f // 왕복 드론과 장애물 사이 최소 세로 간격
+    val patrolSpawnChance = 0.65f    // 왕복 드론 생성 확률 (35% 확률로 빈 구간)
+    val obstacleSpawnChance = 0.6f   // 장애물 생성 확률 (40% 확률로 빈 구간)
     val gravity = 0.8f //중력
     // 바닥 높이 (나중에 도시 배경 인도 높이에 맞춰 이 숫자만 조절하면 됨)
     val groundHeight = 320f
@@ -773,6 +775,13 @@ fun AstroCatGame() {
         var currentBottomY = safeBottomY
 
         while (currentBottomY > 0f) {
+            // 첫 1개는 상단에 배치하고, 그 위는 40% 확률로 비워둠
+            if (spawnIndex > 0 && Random.nextFloat() > 0.6f) {
+                currentBottomY -= minSpawnVerticalGap
+                spawnIndex++
+                continue
+            }
+
             val spawnPatrolDrone = if (spawnIndex < spawnOrder.size) {
                 spawnOrder[spawnIndex]
             } else {
@@ -797,7 +806,7 @@ fun AstroCatGame() {
                         vx = direction * patrolDroneSpeed
                     )
                 )
-                currentBottomY = topY - minSpawnVerticalGap - Random.nextInt(30, 121).toFloat()
+                currentBottomY = topY - minSpawnVerticalGap - Random.nextInt(80, 221).toFloat()
             } else {
                 val isWallSpike = Random.nextBoolean()
                 val itemHeight = if (isWallSpike) wallObstacleHeight else movingObstacleHeight
@@ -837,7 +846,7 @@ fun AstroCatGame() {
                 }
 
                 initialObstacles.add(obstacle)
-                currentBottomY = topY - minSpawnVerticalGap - Random.nextInt(30, 121).toFloat()
+                currentBottomY = topY - minSpawnVerticalGap - Random.nextInt(80, 221).toFloat()
             }
         }
 
@@ -853,8 +862,8 @@ fun AstroCatGame() {
         velocityY = 0f
         cameraY = 0f
         reachedHeight = 0
-        nextPatrolSpawnCameraY = -Random.nextInt(250, 501).toFloat()
-        nextObstacleSpawnCameraY = -Random.nextInt(450, 751).toFloat()
+        nextPatrolSpawnCameraY = -Random.nextInt(450, 851).toFloat()
+        nextObstacleSpawnCameraY = -Random.nextInt(650, 1151).toFloat()
         currentAmmo = maxAmmo
         bullets = emptyList()
         drones = emptyList()
@@ -926,79 +935,88 @@ fun AstroCatGame() {
                     // 올라가는 도중 최고 기록을 넘기면 즉시 갱신 및 저장
                     //updateBestHeight((-cameraY / 10).toInt())
 
-                    // 4-1. 왕복 드론 생성
                     if (cameraY <= nextPatrolSpawnCameraY) {
-                        val droneHeight = droneRadius * 2f
-                        val safeTopY = findSafeSpawnTopY(
-                            initialTopY = cameraY - droneHeight,
-                            height = droneHeight,
-                            drones = drones,
-                            obstacles = obstacles,
-                            droneRadius = droneRadius,
-                            minGap = minSpawnVerticalGap
-                        )
+                        if (Random.nextFloat() < patrolSpawnChance) {
+                            val droneHeight = droneRadius * 2f
+                            val safeTopY = findSafeSpawnTopY(
+                                initialTopY = cameraY - droneHeight,
+                                height = droneHeight,
+                                drones = drones,
+                                obstacles = obstacles,
+                                droneRadius = droneRadius,
+                                minGap = minSpawnVerticalGap
+                            )
 
-                        val spawnX = Random.nextFloat() * (screenWidth - droneRadius * 2) + droneRadius
-                        val direction = if (Random.nextBoolean()) 1f else -1f
+                            val spawnX = Random.nextFloat() * (screenWidth - droneRadius * 2) + droneRadius
+                            val direction = if (Random.nextBoolean()) 1f else -1f
 
-                        drones = drones + Drone(
-                            x = spawnX,
-                            y = safeTopY + droneRadius,
-                            type = DroneType.PATROL,
-                            vx = direction * patrolDroneSpeed
-                        )
+                            drones = drones + Drone(
+                                x = spawnX,
+                                y = safeTopY + droneRadius,
+                                type = DroneType.PATROL,
+                                vx = direction * patrolDroneSpeed
+                            )
 
-                        nextPatrolSpawnCameraY = safeTopY - Random.nextInt(400, 901).toFloat()
+                            nextPatrolSpawnCameraY = safeTopY - Random.nextInt(650, 1301).toFloat()
+                        } else {
+                            // 이번 구간은 생성하지 않고 빈 구간만큼 다음 체크 지점을 위로 미룸
+                            nextPatrolSpawnCameraY = cameraY - Random.nextInt(500, 1001).toFloat()
+                        }
                     }
 
-                    // 4-2. 장애물 생성 (왼쪽 벽 가시 / 오른쪽 벽 가시 / 좌우 왕복 가시)
+                    // 4-2. 장애물 생성 (확률에 따라 건너뛰기 가능)
                     if (cameraY <= nextObstacleSpawnCameraY) {
-                        val isWallSpike = Random.nextBoolean()
-                        val obstacleHeight = if (isWallSpike) wallObstacleHeight else movingObstacleHeight
-                        val safeTopY = findSafeSpawnTopY(
-                            initialTopY = cameraY - obstacleHeight,
-                            height = obstacleHeight,
-                            drones = drones,
-                            obstacles = obstacles,
-                            droneRadius = droneRadius,
-                            minGap = minSpawnVerticalGap
-                        )
+                        if (Random.nextFloat() < obstacleSpawnChance) {
+                            val isWallSpike = Random.nextBoolean()
+                            val obstacleHeight = if (isWallSpike) wallObstacleHeight else movingObstacleHeight
+                            val safeTopY = findSafeSpawnTopY(
+                                initialTopY = cameraY - obstacleHeight,
+                                height = obstacleHeight,
+                                drones = drones,
+                                obstacles = obstacles,
+                                droneRadius = droneRadius,
+                                minGap = minSpawnVerticalGap
+                            )
 
-                        val newObstacle = if (isWallSpike) {
-                            val isLeftWall = Random.nextBoolean()
-                            if (isLeftWall) {
-                                Obstacle(
-                                    x = 0f,
-                                    y = safeTopY,
-                                    width = leftWallObstacleWidth,
-                                    height = wallObstacleHeight,
-                                    type = ObstacleType.LEFT_WALL_SPIKE
-                                )
+                            val newObstacle = if (isWallSpike) {
+                                val isLeftWall = Random.nextBoolean()
+                                if (isLeftWall) {
+                                    Obstacle(
+                                        x = 0f,
+                                        y = safeTopY,
+                                        width = leftWallObstacleWidth,
+                                        height = wallObstacleHeight,
+                                        type = ObstacleType.LEFT_WALL_SPIKE
+                                    )
+                                } else {
+                                    Obstacle(
+                                        x = screenWidth - rightWallObstacleWidth,
+                                        y = safeTopY,
+                                        width = rightWallObstacleWidth,
+                                        height = wallObstacleHeight,
+                                        type = ObstacleType.RIGHT_WALL_SPIKE
+                                    )
+                                }
                             } else {
+                                val maxSpawnX = (screenWidth - movingObstacleWidth).coerceAtLeast(0f)
+                                val spawnX = Random.nextFloat() * maxSpawnX
+                                val direction = if (Random.nextBoolean()) 1f else -1f
                                 Obstacle(
-                                    x = screenWidth - rightWallObstacleWidth,
+                                    x = spawnX,
                                     y = safeTopY,
-                                    width = rightWallObstacleWidth,
-                                    height = wallObstacleHeight,
-                                    type = ObstacleType.RIGHT_WALL_SPIKE
+                                    width = movingObstacleWidth,
+                                    height = movingObstacleHeight,
+                                    type = ObstacleType.MOVING,
+                                    vx = direction * movingObstacleSpeed
                                 )
                             }
-                        } else {
-                            val maxSpawnX = (screenWidth - movingObstacleWidth).coerceAtLeast(0f)
-                            val spawnX = Random.nextFloat() * maxSpawnX
-                            val direction = if (Random.nextBoolean()) 1f else -1f
-                            Obstacle(
-                                x = spawnX,
-                                y = safeTopY,
-                                width = movingObstacleWidth,
-                                height = movingObstacleHeight,
-                                type = ObstacleType.MOVING,
-                                vx = direction * movingObstacleSpeed
-                            )
-                        }
 
-                        obstacles = obstacles + newObstacle
-                        nextObstacleSpawnCameraY = safeTopY - Random.nextInt(550, 1051).toFloat()
+                            obstacles = obstacles + newObstacle
+                            nextObstacleSpawnCameraY = safeTopY - Random.nextInt(800, 1501).toFloat()
+                        } else {
+                            // 이번 구간은 생성하지 않고 빈 구간만큼 다음 체크 지점을 위로 미룸
+                            nextObstacleSpawnCameraY = cameraY - Random.nextInt(600, 1101).toFloat()
+                        }
                     }
                 }
 
