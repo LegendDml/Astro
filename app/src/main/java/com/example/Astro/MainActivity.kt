@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.rotate
 import kotlin.math.atan2
+import android.util.Log
 // 전체 UI에서 공통으로 사용하는 폰트 (res/font/dunggeunmo.ttf)
 val GameFont = FontFamily(Font(R.font.dunggeunmo))
 
@@ -515,15 +516,20 @@ fun GameOverOverlay(
         displayedHeight = 0
         if (reachedHeight <= 0) return@LaunchedEffect
 
-        val totalDurationMs = 600L
-        val steps = reachedHeight.coerceIn(1, 40)
-        val stepDelay = (totalDurationMs / steps).coerceAtLeast(16L)
+        Log.d("CoroutineTest", "[게임오버 카운트업] 시작 (target=${reachedHeight}m)")
+        try {
+            val totalDurationMs = 600L
+            val steps = reachedHeight.coerceIn(1, 40)
+            val stepDelay = (totalDurationMs / steps).coerceAtLeast(16L)
 
-        for (step in 1..steps) {
-            displayedHeight = (reachedHeight * step) / steps
-            delay(stepDelay)
+            for (step in 1..steps) {
+                displayedHeight = (reachedHeight * step) / steps
+                delay(stepDelay)
+            }
+            displayedHeight = reachedHeight
+        } finally {
+            Log.d("CoroutineTest", "[게임오버 카운트업] 종료/취소")
         }
-        displayedHeight = reachedHeight
     }
 
     Box(
@@ -884,7 +890,8 @@ fun AstroCatGame() {
     LaunchedEffect(isGameOver, isPaused) {
         if (isGameOver || isPaused) return@LaunchedEffect
 
-        while (true) {
+        Log.d("CoroutineTest", "[물리 루프] 시작")
+        try {while (true) {
             if (screenWidth > 0f && screenHeight > 0f) {
                 // 1. 캐릭터 이동
                 velocityY += gravity
@@ -1170,42 +1177,60 @@ fun AstroCatGame() {
                 }
             }
             delay(16L)
+        }} finally {
+            Log.d("CoroutineTest", "[물리 루프] 종료/취소 (isGameOver=$isGameOver, isPaused=$isPaused)")
         }
+
     }
 
     // 드론 생성 전용 루프 (게임 시작 전이거나 게임 오버면 정지)
     LaunchedEffect(hasStarted, isGameOver, isPaused) {
         if (!hasStarted || isGameOver || isPaused) return@LaunchedEffect
-        while (true) {
-            delay(Random.nextLong(500L, 1001L)) //스폰 간격 수정 시
-            if (screenWidth > 0f && screenHeight > 0f) {
-                val spawnX = Random.nextFloat() * (screenWidth - droneRadius * 2) + droneRadius
-                val spawnY = cameraY + screenHeight + droneRadius
-                drones = drones + Drone(
-                    x = spawnX,
-                    y = spawnY,
-                    type = DroneType.CHASE
-                )
+        Log.d("CoroutineTest", "[드론 스폰] 시작")
+        try{
+            while (true) {
+                delay(Random.nextLong(500L, 1001L)) //스폰 간격 수정 시
+                if (screenWidth > 0f && screenHeight > 0f) {
+                    val spawnX = Random.nextFloat() * (screenWidth - droneRadius * 2) + droneRadius
+                    val spawnY = cameraY + screenHeight + droneRadius
+                    drones = drones + Drone(
+                        x = spawnX,
+                        y = spawnY,
+                        type = DroneType.CHASE
+                    )
+                }
             }
+        } finally {
+            Log.d("CoroutineTest", "[드론 스폰] 종료/취소 (hasStarted=$hasStarted, isGameOver=$isGameOver, isPaused=$isPaused)")
         }
+
+
     }
     // [코루틴 3] 플레이어 땅 대기 애니메이션 (1 -> 2 -> 3 -> 2 반복, 일시정지/게임오버 시 정지)
     LaunchedEffect(isOnGround, isPaused, isGameOver) {
         if (!isOnGround || isPaused || isGameOver) return@LaunchedEffect
-
-        while (true) {
-            delay(200L) // 애니메이션 속도 (숫자를 줄이면 더 빨라짐)
-            groundAnimStep = (groundAnimStep + 1) % playerGroundFrames.size
+        Log.d("CoroutineTest", "[땅 대기 애니] 시작")
+        try{
+            while (true) {
+                delay(200L) // 애니메이션 속도 (숫자를 줄이면 더 빨라짐)
+                groundAnimStep = (groundAnimStep + 1) % playerGroundFrames.size
+            }
+        } finally {
+            Log.d("CoroutineTest", "[드론 스폰] 종료/취소 (hasStarted=$hasStarted, isGameOver=$isGameOver, isPaused=$isPaused)")
         }
+
     }
 
     // [코루틴 4] 드론 반복 애니메이션 (1 -> 2 -> 3 -> 4, 일시정지/게임오버 시 정지)
     LaunchedEffect(isPaused, isGameOver) {
-        if (isPaused || isGameOver) return@LaunchedEffect
-
-        while (true) {
-            delay(120L) // 드론 날개짓/움직임 속도 (줄이면 빨라짐)
-            droneAnimStep = (droneAnimStep + 1) % 4
+        Log.d("CoroutineTest", "[드론 애니] 시작")
+        try {
+            while (true) {
+                delay(120L)
+                droneAnimStep = (droneAnimStep + 1) % 4
+            }
+        } finally {
+            Log.d("CoroutineTest", "[드론 애니] 종료/취소 (isPaused=$isPaused, isGameOver=$isGameOver)")
         }
     }
 
