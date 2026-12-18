@@ -64,6 +64,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.rotate
+import kotlin.math.atan2
 // 전체 UI에서 공통으로 사용하는 폰트 (res/font/dunggeunmo.ttf)
 val GameFont = FontFamily(Font(R.font.dunggeunmo))
 
@@ -101,6 +104,20 @@ data class Obstacle(
     val height: Float,
     val type: ObstacleType,
     val vx: Float = 0f
+)
+// 드론 파괴 시 한 번 재생되고 사라지는 폭발 이펙트
+data class Explosion(
+    val x: Float,
+    val y: Float,
+    val elapsedMs: Int = 0
+)
+
+// 총알 발사 시 한 번 재생되고 사라지는 발사 이펙트
+data class ShotEffect(
+    val x: Float,
+    val y: Float,
+    val angleDegrees: Float,
+    val elapsedMs: Int = 0
 )
 // 원(총알, 플레이어)과 사각형(장애물) 충돌 판정 함수
 private fun isCircleIntersectingRect(
@@ -607,16 +624,68 @@ fun AstroCatGame() {
     var groundAnimStep by remember { mutableIntStateOf(0) }
     var shootAnimTimerMs by remember { mutableIntStateOf(0) }
 
+    // 드론 & 파괴 이펙트 스프라이트 이미지 로드
+    val redDroneFrames = remember {
+        listOf(
+            R.drawable.red_1,
+            R.drawable.red_2,
+            R.drawable.red_3,
+            R.drawable.red_4
+        )
+    }.map { ImageBitmap.imageResource(id = it) }
+
+    val flyingDroneFrames = remember {
+        listOf(
+            R.drawable.flying_1,
+            R.drawable.flying_2,
+            R.drawable.flying_3,
+            R.drawable.flying_4
+        )
+    }.map { ImageBitmap.imageResource(id = it) }
+
+    val deadEffectFrames = remember {
+        listOf(
+            R.drawable.dead_1,
+            R.drawable.dead_2,
+            R.drawable.dead_3,
+            R.drawable.dead_4
+        )
+    }.map { ImageBitmap.imageResource(id = it) }
+
+    // 드론 애니메이션 프레임 & 폭발 이펙트 목록
+    var droneAnimStep by remember { mutableIntStateOf(0) }
+    var explosions by remember { mutableStateOf(emptyList<Explosion>()) }
+
     var drones by remember { mutableStateOf(emptyList<Drone>()) }
     var obstacles by remember { mutableStateOf(emptyList<Obstacle>()) }
 
-    val playerRadius = 150f
+    // 총알 & 발사 이펙트 스프라이트 이미지 로드
+    val bulletBitmap = ImageBitmap.imageResource(id = R.drawable.bullet)
+    val shotEffectFrames = remember {
+        listOf(
+            R.drawable.shot_1,
+            R.drawable.shot_2
+        )
+    }.map { ImageBitmap.imageResource(id = it) }
+
+    // 발사 이펙트 목록
+    var shotEffects by remember { mutableStateOf(emptyList<ShotEffect>()) }
+
+    val playerRadius = 100f
     val playerSpriteSize = (playerRadius * 3f).toInt() // 실제 이미지 크기에 맞게 조절
     val bulletRadius = 12f //총알 크기
-    val droneRadius = 35f //드론 크기
+    val bulletSpriteHeight = 70    // 총알 세로 크기 (가로는 원본 비율 유지)
+    val shotEffectHeight = 100     // 발사 이펙트 세로 크기
+    val shotEffectOffset = 90f     // 플레이어 중심에서 발사 방향으로 띄울 거리
+    val shotEffectFrameMs = 60     // 발사 이펙트 프레임당 시간
+    val droneRadius = 50f //드론 크기
+    val chaseDroneHeight = 140 // 추적 드론 세로 크기
     val bulletSpeed = 35f //총알 속도
     val chaseDroneSpeed = 10f   // 추적 드론 속도
     val patrolDroneSpeed = 7f  // 좌우 왕복 드론 속도
+    val patrolDroneWidth = 180 // 왕복 드론 가로 크기
+    val deadEffectSize = 150 // 파괴 이펙트 크기
+    val deadEffectFrameMs = 80 // 파괴 이펙트 프레임당 시간
     val wallObstacleWidth = 50f      // 벽 가시 가로 폭 (나중에 이미지 크기에 맞춰 수정)
     val wallObstacleHeight = 180f    // 벽 가시 세로 길이
     val movingObstacleWidth = 110f   // 왕복 장애물 가로 폭
@@ -659,6 +728,9 @@ fun AstroCatGame() {
         isOnGround = true
         groundAnimStep = 0
         shootAnimTimerMs = 0
+        explosions = emptyList()
+        droneAnimStep = 0
+        shotEffects = emptyList()
     }
 
     //게임 물리 및 충돌 루프 (게임 오버 시 즉시 정지, 재시작 시 자동 재가동)
@@ -843,8 +915,20 @@ fun AstroCatGame() {
                         b.x in -bulletRadius..(screenWidth + bulletRadius) &&
                                 b.y in (cameraY - bulletRadius)..(cameraY + screenHeight + bulletRadius)
                     }
+                // 발사 이펙트 재생 진행 및 완료된 이펙트 제거
+                val totalShotEffectMs = shotEffectFrameMs * shotEffectFrames.size
+                shotEffects = shotEffects
+                    .map { it.copy(elapsedMs = it.elapsedMs + 16) }
+                    .filter { it.elapsedMs < totalShotEffectMs }
 
-                // 8. 총알 충돌 판정
+                // 8. 기존 폭발 이펙트 재생 진행 및 완료된 이펙트 제거
+                val totalDeadEffectMs = deadEffectFrameMs * deadEffectFrames.size
+                val updatedExplosions = explosions
+                    .map { it.copy(elapsedMs = it.elapsedMs + 16) }
+                    .filter { it.elapsedMs < totalDeadEffectMs }
+                    .toMutableList()
+
+                // 총알 충돌 판정
                 val remainingBullets = mutableListOf<Bullet>()
                 val remainingDrones = drones.toMutableList()
                 var hitAnyDrone = false
@@ -871,7 +955,9 @@ fun AstroCatGame() {
                     }
 
                     if (hitIndex != -1) {
-                        remainingDrones.removeAt(hitIndex)
+                        // 맞은 드론 위치에 파괴 이펙트 생성
+                        val hitDrone = remainingDrones.removeAt(hitIndex)
+                        updatedExplosions.add(Explosion(x = hitDrone.x, y = hitDrone.y))
                         hitAnyDrone = true
                     } else {
                         remainingBullets.add(bullet)
@@ -883,6 +969,7 @@ fun AstroCatGame() {
                 }
                 bullets = remainingBullets
                 drones = remainingDrones
+                explosions = updatedExplosions
 
                 // 9. 게임 오버 판정
                 val fellOutOfScreen = (playerY - playerRadius) > (cameraY + screenHeight)
@@ -938,6 +1025,16 @@ fun AstroCatGame() {
         }
     }
 
+    // [코루틴 4] 드론 반복 애니메이션 (1 -> 2 -> 3 -> 4, 일시정지/게임오버 시 정지)
+    LaunchedEffect(isPaused, isGameOver) {
+        if (isPaused || isGameOver) return@LaunchedEffect
+
+        while (true) {
+            delay(120L) // 드론 날개짓/움직임 속도 (줄이면 빨라짐)
+            droneAnimStep = (droneAnimStep + 1) % 4
+        }
+    }
+
     val reachedHeight = (-cameraY / 10).toInt()
     // 화면 그리기
     Box(modifier = Modifier.fillMaxSize()) {
@@ -981,6 +1078,17 @@ fun AstroCatGame() {
                                     vx = dirX * bulletSpeed,
                                     vy = dirY * bulletSpeed
                                 )
+                                // 기본 이미지 앞쪽이 위(-90도)를 향하므로 +90도 보정
+                                val shotAngle = Math.toDegrees(
+                                    atan2(dirY.toDouble(), dirX.toDouble())
+                                ).toFloat() + 90f
+
+                                // 플레이어 중심에서 발사 방향 쪽으로 살짝 띄워서 생성
+                                shotEffects = shotEffects + ShotEffect(
+                                    x = playerX + dirX * shotEffectOffset,
+                                    y = playerY + dirY * shotEffectOffset,
+                                    angleDegrees = shotAngle
+                                )
 
                                 currentAmmo -= 1
                                 shootAnimTimerMs = 150 // 약 0.15초 동안 player_shoot 표시
@@ -1006,26 +1114,100 @@ fun AstroCatGame() {
                 )
             }
 
-            // 3. 드론 그리기
+
+            // 3. 드론 그리기 (원본 비율 유지 + 방향에 따른 중심 기준 좌우 반전)
             drones.forEach { drone ->
-                val droneColor = when (drone.type) {
-                    DroneType.CHASE -> Color(0xFFBA68C8)
-                    DroneType.PATROL -> Color(0xFF4FC3F7)
+                val currentDroneBitmap = when (drone.type) {
+                    DroneType.CHASE -> redDroneFrames[droneAnimStep]
+                    DroneType.PATROL -> flyingDroneFrames[droneAnimStep]
                 }
-                drawCircle(
-                    color = droneColor,
-                    radius = droneRadius,
-                    center = Offset(drone.x, drone.y - cameraY)
+
+                val aspectRatio = currentDroneBitmap.width.toFloat() / currentDroneBitmap.height.toFloat()
+                val (drawWidth, drawHeight) = when (drone.type) {
+                    DroneType.CHASE -> {
+                        val h = chaseDroneHeight
+                        val w = (h * aspectRatio).toInt()
+                        w to h
+                    }
+                    DroneType.PATROL -> {
+                        val w = patrolDroneWidth
+                        val h = (w / aspectRatio).toInt()
+                        w to h
+                    }
+                }
+
+                val centerX = drone.x
+                val centerY = drone.y - cameraY
+
+                // 기본 이미지가 오른쪽을 보므로 왼쪽을 볼 조건일 때만 좌우 반전
+                val shouldFlipLeft = when (drone.type) {
+                    DroneType.CHASE -> playerX < drone.x
+                    DroneType.PATROL -> drone.vx < 0f
+                }
+
+                scale(
+                    scaleX = if (shouldFlipLeft) -1f else 1f,
+                    scaleY = 1f,
+                    pivot = Offset(centerX, centerY)
+                ) {
+                    drawImage(
+                        image = currentDroneBitmap,
+                        dstOffset = IntOffset(
+                            x = (centerX - drawWidth / 2f).toInt(),
+                            y = (centerY - drawHeight / 2f).toInt()
+                        ),
+                        dstSize = IntSize(drawWidth, drawHeight),
+                        filterQuality = FilterQuality.None
+                    )
+                }
+            }
+
+            // 3-2. 드론 파괴 폭발 이펙트 그리기 (1 -> 2 -> 3 -> 4 후 자동 소멸)
+            explosions.forEach { explosion ->
+                val frameIndex = (explosion.elapsedMs / deadEffectFrameMs)
+                    .coerceIn(0, deadEffectFrames.lastIndex)
+                val effectBitmap = deadEffectFrames[frameIndex]
+                val aspectRatio = effectBitmap.width.toFloat() / effectBitmap.height.toFloat()
+                val drawHeight = deadEffectSize
+                val drawWidth = (drawHeight * aspectRatio).toInt()
+
+                drawImage(
+                    image = effectBitmap,
+                    dstOffset = IntOffset(
+                        x = (explosion.x - drawWidth / 2f).toInt(),
+                        y = (explosion.y - cameraY - drawHeight / 2f).toInt()
+                    ),
+                    dstSize = IntSize(drawWidth, drawHeight),
+                    filterQuality = FilterQuality.None
                 )
             }
 
-            // 4. 총알 그리기
+            // 4. 총알 그리기  (날아가는 방향으로 회전)
+            val bulletAspectRatio = bulletBitmap.width.toFloat() / bulletBitmap.height.toFloat()
+            val bulletDrawHeight = bulletSpriteHeight
+            val bulletDrawWidth = (bulletDrawHeight * bulletAspectRatio).toInt()
+
             bullets.forEach { bullet ->
-                drawCircle(
-                    color = Color(0xFFFF5252),
-                    radius = bulletRadius,
-                    center = Offset(bullet.x, bullet.y - cameraY)
-                )
+                val centerX = bullet.x
+                val centerY = bullet.y - cameraY
+                val bulletAngle = Math.toDegrees(
+                    atan2(bullet.vy.toDouble(), bullet.vx.toDouble())
+                ).toFloat() + 90f
+
+                rotate(
+                    degrees = bulletAngle,
+                    pivot = Offset(centerX, centerY)
+                ) {
+                    drawImage(
+                        image = bulletBitmap,
+                        dstOffset = IntOffset(
+                            x = (centerX - bulletDrawWidth / 2f).toInt(),
+                            y = (centerY - bulletDrawHeight / 2f).toInt()
+                        ),
+                        dstSize = IntSize(bulletDrawWidth, bulletDrawHeight),
+                        filterQuality = FilterQuality.None
+                    )
+                }
             }
 
             // 5. 캐릭터 그리기 (우선순위: 사망 > 발사 > 땅 대기 > 공중 대기)
@@ -1047,6 +1229,33 @@ fun AstroCatGame() {
                     dstSize = IntSize(playerSpriteSize, playerSpriteSize),
                     filterQuality = FilterQuality.None // 픽셀 아트 흐림 방지
                 )
+            }
+            // 5-2. 발사 이펙트 그리기 (이펙트 중심 기준 회전 + 1 -> 2 후 자동 소멸)
+            shotEffects.forEach { effect ->
+                val frameIndex = (effect.elapsedMs / shotEffectFrameMs)
+                    .coerceIn(0, shotEffectFrames.lastIndex)
+                val effectBitmap = shotEffectFrames[frameIndex]
+                val aspectRatio = effectBitmap.width.toFloat() / effectBitmap.height.toFloat()
+                val drawHeight = shotEffectHeight
+                val drawWidth = (drawHeight * aspectRatio).toInt()
+
+                val centerX = effect.x
+                val centerY = effect.y - cameraY
+
+                rotate(
+                    degrees = effect.angleDegrees,
+                    pivot = Offset(centerX, centerY)
+                ) {
+                    drawImage(
+                        image = effectBitmap,
+                        dstOffset = IntOffset(
+                            x = (centerX - drawWidth / 2f).toInt(),
+                            y = (centerY - drawHeight / 2f).toInt()
+                        ),
+                        dstSize = IntSize(drawWidth, drawHeight),
+                        filterQuality = FilterQuality.None
+                    )
+                }
             }
         }
 
