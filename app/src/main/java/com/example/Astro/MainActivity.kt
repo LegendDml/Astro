@@ -1237,13 +1237,15 @@ fun AstroCatGame() {
                 groundAnimStep = (groundAnimStep + 1) % playerGroundFrames.size
             }
         } finally {
-            Log.d("CoroutineTest", "[드론 스폰] 종료/취소 (hasStarted=$hasStarted, isGameOver=$isGameOver, isPaused=$isPaused)")
+            Log.d("CoroutineTest", "[땅 대기 애니] 종료/취소 (hasStarted=$hasStarted, isGameOver=$isGameOver, isPaused=$isPaused)")
         }
 
     }
 
     // [코루틴 4] 드론 반복 애니메이션 (1 -> 2 -> 3 -> 4, 일시정지/게임오버 시 정지)
-    LaunchedEffect(isPaused, isGameOver) {
+    LaunchedEffect(isPaused, isGameOver)
+    {
+        if (isPaused || isGameOver) return@LaunchedEffect
         Log.d("CoroutineTest", "[드론 애니] 시작")
         try {
             while (true) {
