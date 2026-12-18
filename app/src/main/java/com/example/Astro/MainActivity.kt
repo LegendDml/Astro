@@ -82,6 +82,40 @@ private fun isCircleIntersectingRect(
     val closestY = cy.coerceIn(ry, ry + rh)
     return hypot(cx - closestX, cy - closestY) <= radius
 }
+private fun findSafeSpawnTopY(
+    initialTopY: Float,
+    height: Float,
+    drones: List<Drone>,
+    obstacles: List<Obstacle>,
+    droneRadius: Float,
+    minGap: Float
+): Float {
+    // 이미 생성된 왕복 드론과 장애물의 (윗면 Y, 아랫면 Y) 범위 목록
+    val existingRanges = mutableListOf<Pair<Float, Float>>()
+    drones.forEach { drone ->
+        if (drone.type == DroneType.PATROL) {
+            existingRanges.add((drone.y - droneRadius) to (drone.y + droneRadius))
+        }
+    }
+    obstacles.forEach { obstacle ->
+        existingRanges.add(obstacle.y to (obstacle.y + obstacle.height))
+    }
+
+    var candidateTopY = initialTopY
+    while (true) {
+        val candidateBottomY = candidateTopY + height
+
+        // 세로 간격이 minGap보다 좁거나 겹치는 기존 오브젝트 찾기
+        val overlapping = existingRanges.firstOrNull { (otherTop, otherBottom) ->
+            candidateTopY < otherBottom + minGap && candidateBottomY + minGap > otherTop
+        } ?: break
+
+        // 겹치는 오브젝트보다 minGap만큼 더 위쪽(Y가 작은 쪽)으로 밀어 올림
+        candidateTopY = overlapping.first - minGap - height - 1f
+    }
+
+    return candidateTopY
+}
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,6 +167,7 @@ fun AstroCatGame() {
     val movingObstacleWidth = 110f   // 왕복 장애물 가로 폭
     val movingObstacleHeight = 60f   // 왕복 장애물 세로 높이
     val movingObstacleSpeed = 6f     // 왕복 장애물 이동 속도
+    val minSpawnVerticalGap = 280f // 왕복 드론과 장애물 사이 최소 세로 간격
     val gravity = 0.8f //중력
     val groundHeight = 200f // 땅 높이
     val recoilPower = 24f //반동 세기
@@ -168,36 +203,56 @@ fun AstroCatGame() {
                     currentAmmo = maxAmmo
                 }
 
-                // 4. 카메라 상승 + 왕복 드론 & 장애물 생성
+                // 4. 카메라 상승 + 왕복 드론 & 장애물 생성 (겹침 방지 적용)
                 val targetCameraY = playerY - (screenHeight * cameraTriggerRatio)
                 if (targetCameraY < cameraY) {
                     cameraY = targetCameraY
 
                     // 4-1. 왕복 드론 생성
                     if (cameraY <= nextPatrolSpawnCameraY) {
+                        val droneHeight = droneRadius * 2f
+                        val safeTopY = findSafeSpawnTopY(
+                            initialTopY = cameraY - droneHeight,
+                            height = droneHeight,
+                            drones = drones,
+                            obstacles = obstacles,
+                            droneRadius = droneRadius,
+                            minGap = minSpawnVerticalGap
+                        )
+
                         val spawnX = Random.nextFloat() * (screenWidth - droneRadius * 2) + droneRadius
-                        val spawnY = cameraY - droneRadius
                         val direction = if (Random.nextBoolean()) 1f else -1f
 
                         drones = drones + Drone(
                             x = spawnX,
-                            y = spawnY,
+                            y = safeTopY + droneRadius, // 드론은 중심 좌표 기준
                             type = DroneType.PATROL,
                             vx = direction * patrolDroneSpeed
                         )
 
-                        nextPatrolSpawnCameraY = cameraY - Random.nextInt(400, 901).toFloat()
+                        // 밀려 올라간 실제 생성 위치를 기준으로 다음 생성 높이 갱신
+                        nextPatrolSpawnCameraY = safeTopY - Random.nextInt(400, 901).toFloat()
                     }
 
                     // 4-2. 장애물 생성 (벽 가시 또는 좌우 왕복 장애물 중 랜덤)
                     if (cameraY <= nextObstacleSpawnCameraY) {
                         val isWallSpike = Random.nextBoolean()
+                        val obstacleHeight = if (isWallSpike) wallObstacleHeight else movingObstacleHeight
+                        val safeTopY = findSafeSpawnTopY(
+                            initialTopY = cameraY - obstacleHeight,
+                            height = obstacleHeight,
+                            drones = drones,
+                            obstacles = obstacles,
+                            droneRadius = droneRadius,
+                            minGap = minSpawnVerticalGap
+                        )
+
                         val newObstacle = if (isWallSpike) {
                             val isLeftWall = Random.nextBoolean()
                             val spawnX = if (isLeftWall) 0f else screenWidth - wallObstacleWidth
                             Obstacle(
                                 x = spawnX,
-                                y = cameraY - wallObstacleHeight,
+                                y = safeTopY,
                                 width = wallObstacleWidth,
                                 height = wallObstacleHeight,
                                 type = ObstacleType.WALL_SPIKE
@@ -208,7 +263,7 @@ fun AstroCatGame() {
                             val direction = if (Random.nextBoolean()) 1f else -1f
                             Obstacle(
                                 x = spawnX,
-                                y = cameraY - movingObstacleHeight,
+                                y = safeTopY,
                                 width = movingObstacleWidth,
                                 height = movingObstacleHeight,
                                 type = ObstacleType.MOVING,
@@ -217,7 +272,7 @@ fun AstroCatGame() {
                         }
 
                         obstacles = obstacles + newObstacle
-                        nextObstacleSpawnCameraY = cameraY - Random.nextInt(550, 1051).toFloat()
+                        nextObstacleSpawnCameraY = safeTopY - Random.nextInt(550, 1051).toFloat()
                     }
                 }
 
@@ -259,7 +314,7 @@ fun AstroCatGame() {
                                 drone.y <= cameraY + screenHeight + droneRadius * 2
                     }
 
-                // 6. 장애물 이동 (왕복 장애물만 좌우 이동) + 화면 아래로 지나간 장애물 정리
+                // 6. 장애물 이동 + 지나간 장애물 정리
                 obstacles = obstacles
                     .map { obstacle ->
                         if (obstacle.type == ObstacleType.MOVING) {
@@ -291,13 +346,12 @@ fun AstroCatGame() {
                                 b.y in (cameraY - bulletRadius)..(cameraY + screenHeight + bulletRadius)
                     }
 
-                // 8. 총알 충돌 판정 (장애물에 닿으면 총알만 제거 / 드론에 닿으면 둘 다 제거 + 재장전)
+                // 8. 총알 충돌 판정
                 val remainingBullets = mutableListOf<Bullet>()
                 val remainingDrones = drones.toMutableList()
                 var hitAnyDrone = false
 
                 for (bullet in movedBullets) {
-                    // 장애물에 먼저 닿았는지 확인
                     val hitObstacle = obstacles.any { obstacle ->
                         isCircleIntersectingRect(
                             cx = bullet.x,
@@ -311,11 +365,9 @@ fun AstroCatGame() {
                     }
 
                     if (hitObstacle) {
-                        // 장애물은 유지하고 총알만 소멸
                         continue
                     }
 
-                    // 드론에 닿았는지 확인
                     val hitIndex = remainingDrones.indexOfFirst { drone ->
                         hypot(bullet.x - drone.x, bullet.y - drone.y) <= bulletRadius + droneRadius
                     }
@@ -343,11 +395,15 @@ fun AstroCatGame() {
         if (!hasStarted) return@LaunchedEffect
 
         while (true) {
-            delay(Random.nextLong(800L, 1301L))
+            delay(Random.nextLong(500L, 1001L))
             if (screenWidth > 0f && screenHeight > 0f) {
                 val spawnX = Random.nextFloat() * (screenWidth - droneRadius * 2) + droneRadius
                 val spawnY = cameraY + screenHeight + droneRadius
-                drones = drones + Drone(x = spawnX, y = spawnY)
+                drones = drones + Drone(
+                    x = spawnX,
+                    y = spawnY,
+                    type = DroneType.CHASE
+                )
             }
         }
     }
