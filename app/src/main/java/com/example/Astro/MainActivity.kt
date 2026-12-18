@@ -750,8 +750,8 @@ fun AstroCatGame() {
     val patrolSpawnChance = 0.65f    // 왕복 드론 생성 확률 (35% 확률로 빈 구간)
     val obstacleSpawnChance = 0.6f   // 장애물 생성 확률 (40% 확률로 빈 구간)
     val gravity = 0.8f //중력
-    // 바닥 높이 (나중에 도시 배경 인도 높이에 맞춰 이 숫자만 조절하면 됨)
-    val groundHeight = 320f
+    // 바닥 높이
+    val groundHeight = 500f
     val heightPixelsPerMeter = 10f   // 1m당 픽셀 수
     val initialSpawnClearance = 450f // 초반 상단 스폰 시 플레이어 머리 위로 비워둘 안전 여백
     val recoilPower = 24f //반동 세기
@@ -1258,6 +1258,7 @@ fun AstroCatGame() {
     }
 
    // val reachedHeight = (-cameraY / 10).toInt()
+
     // 화면 그리기
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(
